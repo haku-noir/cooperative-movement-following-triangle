@@ -30,6 +30,11 @@ namespace FollowingTriangle.Editor
             // 同一バッチ内でシーン生成と順序が競合するため。導入は別メニューに分ける。
             TmpEssentialResourcesInstaller.WarnIfMissing(Title);
 
+            // 日本語フォントが無いと HUD も教示文もすべて豆腐（□）になる。
+            // 手動実行を前提にすると忘れたまま実機へ持っていくことになるため、
+            // シーン生成のたびに用意する。
+            JapaneseFontSetup.EnsureFontAsset();
+
             SceneBuildUtility.EnsureSettingsAsset();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

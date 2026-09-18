@@ -88,6 +88,49 @@ namespace FollowingTriangle.Runtime
             warningText.gameObject.SetActive(false);
         }
 
+        /// <summary>
+        /// 日本語が出せるフォントかを実行時に確認する。
+        ///
+        /// 教示文（§0.2）も HUD の案内もすべて日本語なので、日本語グリフが無いと
+        /// 画面は豆腐（□）だらけになる。C1 と C2 の差は教示文だけなので、
+        /// それが読めないなら条件操作が存在しないのと同じ状態になる。
+        ///
+        /// 黙って豆腐が出るより、ログに理由と対処が出るほうが早く気づける。
+        /// 実際、フォント設定を忘れたまま実機で走らせて豆腐になった。
+        /// </summary>
+        private void VerifyFont(TextMeshPro text)
+        {
+            if (fontChecked) return;
+            fontChecked = true;
+
+            if (text.font == null)
+            {
+                Debug.LogError(
+                    $"[{nameof(RecorderHud)}] TextMeshPro のフォントが解決できません。" +
+                    "メニュー Following Triangle > Import TMP Essential Resources を実行してください。",
+                    this);
+                return;
+            }
+
+            // 代表的な日本語 3 種（ひらがな・カタカナ・漢字）で判定する。
+            // 動的アトラスでは未生成の文字を問い合わせるだけでは false になるため、
+            // tryAddCharacter で実際にグリフを引けるかを試す。
+            bool canRenderJapanese =
+                text.font.HasCharacter('あ', searchFallbacks: true, tryAddCharacter: true)
+                && text.font.HasCharacter('ア', searchFallbacks: true, tryAddCharacter: true)
+                && text.font.HasCharacter('三', searchFallbacks: true, tryAddCharacter: true);
+
+            if (canRenderJapanese) return;
+
+            Debug.LogError(
+                $"[{nameof(RecorderHud)}] フォント \"{text.font.name}\" は日本語グリフを持ちません。" +
+                "画面の文字はすべて豆腐（□）になります。\n" +
+                "メニュー Following Triangle > Create Japanese Font Asset を実行してください。",
+                this);
+        }
+
+        private bool fontChecked;
+
         private TextMeshPro CreateText(string textName, Vector3 localPosition, Color color)
         {
             var host = new GameObject(textName);
@@ -103,13 +146,7 @@ namespace FollowingTriangle.Runtime
             text.textWrappingMode = TextWrappingModes.Normal;
             text.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
 
-            if (text.font == null)
-            {
-                Debug.LogError(
-                    $"[{nameof(RecorderHud)}] TextMeshPro のフォントが解決できません。" +
-                    "メニュー Following Triangle > Import TMP Essential Resources を実行してください。",
-                    this);
-            }
+            VerifyFont(text);
 
             var renderer = host.GetComponent<MeshRenderer>();
             if (renderer != null)

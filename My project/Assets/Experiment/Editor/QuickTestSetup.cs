@@ -50,6 +50,11 @@ namespace FollowingTriangle.Editor
 
             TmpEssentialResourcesInstaller.WarnIfMissing(title);
 
+            // 日本語フォントが無いと HUD も教示文もすべて豆腐（□）になる。
+            // 手動実行を前提にすると忘れたまま実機へ持っていくことになるため、
+            // シーン生成のたびに用意する。
+            JapaneseFontSetup.EnsureFontAsset();
+
             var settings = EnsureQuickTestSettings();
             if (settings == null) return;
 

@@ -35,7 +35,17 @@ namespace FollowingTriangle.Editor
         private const int AtlasSize = 1024;
 
         [MenuItem("Following Triangle/Create Japanese Font Asset")]
-        public static void CreateFontAsset()
+        public static void CreateFontAsset() => EnsureFontAsset();
+
+        /// <summary>
+        /// 日本語フォントアセットを用意し、TMP の既定に設定する。
+        ///
+        /// シーン生成の各メニューから呼ばれる。手動実行を前提にすると、
+        /// 実行し忘れたまま実機に持っていって「全部豆腐」で気づくことになる。
+        /// 実際にそうなった。
+        /// </summary>
+        /// <returns>用意できたフォントアセット。失敗時は null。</returns>
+        public static TMP_FontAsset EnsureFontAsset()
         {
             const string title = "Japanese Font";
 
@@ -45,15 +55,14 @@ namespace FollowingTriangle.Editor
                 Debug.LogError(
                     $"[{title}] {SourceFontPath} が見つかりません。" +
                     "フォントファイルがリポジトリに入っているか確認してください。");
-                return;
+                return null;
             }
 
             var existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath);
             if (existing != null)
             {
-                Debug.Log($"[{title}] フォントアセットは既にあります: {FontAssetPath}");
                 ApplyAsDefault(existing, title);
-                return;
+                return existing;
             }
 
             var fontAsset = TMP_FontAsset.CreateFontAsset(
@@ -63,7 +72,7 @@ namespace FollowingTriangle.Editor
             if (fontAsset == null)
             {
                 Debug.LogError($"[{title}] フォントアセットを生成できませんでした。");
-                return;
+                return null;
             }
 
             fontAsset.name = Path.GetFileNameWithoutExtension(FontAssetPath);
@@ -94,7 +103,9 @@ namespace FollowingTriangle.Editor
 
             Debug.Log($"[{title}] フォントアセットを生成しました: {FontAssetPath}");
 
-            ApplyAsDefault(AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath), title);
+            var created = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath);
+            ApplyAsDefault(created, title);
+            return created;
         }
 
         /// <summary>

@@ -12,3 +12,7 @@
 *.cs         text diff=csharp
 *.json       text
 *.md         text
+
+# フォントはバイナリ。改行変換をかけると壊れる。
+*.ttf binary
+*.otf binary

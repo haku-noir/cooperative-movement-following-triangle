@@ -3,7 +3,8 @@
   "rootNamespace": "FollowingTriangle.Editor",
   "references": [
     "FollowingTriangle.Core",
-    "FollowingTriangle.Runtime"
+    "FollowingTriangle.Runtime",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [
     "Editor"

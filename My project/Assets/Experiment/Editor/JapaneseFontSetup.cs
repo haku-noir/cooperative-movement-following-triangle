@@ -43,9 +43,13 @@ namespace FollowingTriangle.Editor
         /// シーン生成の各メニューから呼ばれる。手動実行を前提にすると、
         /// 実行し忘れたまま実機に持っていって「全部豆腐」で気づくことになる。
         /// 実際にそうなった。
+        ///
+        /// 戻り値を bool にしてあるのは、呼び出し側のアセンブリに TMP への参照を
+        /// 強要しないため。TMP_FontAsset を返すと、フォントを使わない
+        /// FollowingTriangle.Editor.Device まで Unity.TextMeshPro を参照する必要が出る。
         /// </summary>
-        /// <returns>用意できたフォントアセット。失敗時は null。</returns>
-        public static TMP_FontAsset EnsureFontAsset()
+        /// <returns>用意できたら true。</returns>
+        public static bool EnsureFontAsset()
         {
             const string title = "Japanese Font";
 
@@ -55,14 +59,14 @@ namespace FollowingTriangle.Editor
                 Debug.LogError(
                     $"[{title}] {SourceFontPath} が見つかりません。" +
                     "フォントファイルがリポジトリに入っているか確認してください。");
-                return null;
+                return false;
             }
 
             var existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath);
             if (existing != null)
             {
                 ApplyAsDefault(existing, title);
-                return existing;
+                return true;
             }
 
             var fontAsset = TMP_FontAsset.CreateFontAsset(
@@ -72,7 +76,7 @@ namespace FollowingTriangle.Editor
             if (fontAsset == null)
             {
                 Debug.LogError($"[{title}] フォントアセットを生成できませんでした。");
-                return null;
+                return false;
             }
 
             fontAsset.name = Path.GetFileNameWithoutExtension(FontAssetPath);
@@ -105,7 +109,7 @@ namespace FollowingTriangle.Editor
 
             var created = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath);
             ApplyAsDefault(created, title);
-            return created;
+            return created != null;
         }
 
         /// <summary>

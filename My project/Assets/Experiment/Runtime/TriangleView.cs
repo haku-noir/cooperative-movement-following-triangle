@@ -31,6 +31,11 @@ namespace FollowingTriangle.Runtime
         private Material edgeMaterial;
         private TriangleVisualConfig config;
         private bool built;
+        private bool configured;
+        private bool notConfiguredReported;
+
+        /// <summary>現在の表示状態。ApplyConfig が非表示中に辺を有効化しないために持つ。</summary>
+        private bool visible;
 
         private const string DefaultShaderName = "Universal Render Pipeline/Unlit";
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -41,6 +46,7 @@ namespace FollowingTriangle.Runtime
         {
             config = visualConfig;
             EnsureBuilt();
+            configured = true;
             ApplyConfig();
         }
 
@@ -48,6 +54,7 @@ namespace FollowingTriangle.Runtime
         public void SetVertices(Vector3 v0, Vector3 v1, Vector3 v2)
         {
             EnsureBuilt();
+            WarnIfNotConfigured();
 
             vertexSpheres[0].position = v0;
             vertexSpheres[1].position = v1;
@@ -65,13 +72,9 @@ namespace FollowingTriangle.Runtime
         public void SetVisible(bool visible)
         {
             EnsureBuilt();
+            if (visible) WarnIfNotConfigured();
 
-            foreach (var sphere in vertexSpheres)
-            {
-                sphere.gameObject.SetActive(visible);
-            }
-
-            edgeRenderer.enabled = visible && config.drawEdges;
+            SetActiveInternal(visible);
         }
 
         private void Awake() => EnsureBuilt();
@@ -100,7 +103,7 @@ namespace FollowingTriangle.Runtime
 
                 // コライダは不要。物理演算が刺激に干渉する余地を残さない。
                 var collider = sphere.GetComponent<Collider>();
-                if (collider != null) Destroy(collider);
+                if (collider != null) DestroySafely(collider);
 
                 var renderer = sphere.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = vertexMaterial;
@@ -119,6 +122,48 @@ namespace FollowingTriangle.Runtime
             edgeRenderer.numCornerVertices = 0;
             edgeRenderer.sharedMaterial = edgeMaterial;
             DisableShadows(edgeRenderer);
+
+            // 生成直後は Unity の既定値が入っている。球プリミティブは scale 1 で
+            // 直径 1 m、LineRenderer は enabled = true で線幅 1 m。
+            // Configure を待たずに描くと、頂点球が仕様 (0.03 m) の 33 倍で出て、
+            // さらに条件に関係なく辺が出る。辺は C3 のみの要因 (§4.1) なので、
+            // C1 の教示より前に見せると「三角形」という枠組みを与えてしまい、
+            // §0.2 が測ろうとしている操作そのものが汚染される。
+            //
+            // そこで既定値のまま描かせない。config は未設定なら全ゼロなので、
+            // ApplyConfig で直径 0・辺なしになり、さらに非表示で伏せておく。
+            ApplyConfig();
+            SetActiveInternal(false);
+        }
+
+        /// <summary>
+        /// Configure を待たずに描こうとしたことを知らせる。
+        ///
+        /// 黙って何も出ないと「なぜ三角形が見えないのか」で詰まるので、
+        /// 理由を 1 回だけログに出す。逆に黙って既定値で描くと、
+        /// 1 m の球と条件無視の辺が出たまま実験が進む（実際にそうなった）。
+        /// </summary>
+        private void WarnIfNotConfigured()
+        {
+            if (configured || notConfiguredReported) return;
+            notConfiguredReported = true;
+
+            Debug.LogError(
+                $"[{nameof(TriangleView)}] Configure を呼ぶ前に描画しようとしました。" +
+                "頂点球の直径も辺の有無も未設定のため、何も表示されません。" +
+                "ConditionVisuals から設定を渡してください (§4.1, §4.2)。", this);
+        }
+
+        private void SetActiveInternal(bool shouldBeVisible)
+        {
+            visible = shouldBeVisible;
+
+            foreach (var sphere in vertexSpheres)
+            {
+                sphere.gameObject.SetActive(shouldBeVisible);
+            }
+
+            edgeRenderer.enabled = shouldBeVisible && config.drawEdges;
         }
 
         private void ApplyConfig()
@@ -134,7 +179,9 @@ namespace FollowingTriangle.Runtime
             SetColor(edgeMaterial, config.edgeColor);
 
             edgeRenderer.widthMultiplier = config.edgeLineWidth;
-            edgeRenderer.enabled = config.drawEdges;
+
+            // 非表示のときに辺だけ復活させない。Configure は表示状態を変えない。
+            edgeRenderer.enabled = visible && config.drawEdges;
         }
 
         private static void SetColor(Material material, Color color)
@@ -155,8 +202,23 @@ namespace FollowingTriangle.Runtime
 
         private void OnDestroy()
         {
-            if (vertexMaterial != null) Destroy(vertexMaterial);
-            if (edgeMaterial != null) Destroy(edgeMaterial);
+            if (vertexMaterial != null) DestroySafely(vertexMaterial);
+            if (edgeMaterial != null) DestroySafely(edgeMaterial);
+        }
+
+        /// <summary>
+        /// Destroy はエディタモードで使えない。
+        /// 実行中は Destroy、それ以外は DestroyImmediate を使う。
+        /// BackgroundRoom.Rebuild と同じ扱いに揃えてある。
+        ///
+        /// これを分けておくと、このコンポーネントを EditMode テストから
+        /// 直接組み立てて実寸を検証できる。頂点球の直径は仕様書 §4.1 の
+        /// 中心的な値なので、実機の目視だけに頼りたくない。
+        /// </summary>
+        private static void DestroySafely(Object target)
+        {
+            if (Application.isPlaying) Destroy(target);
+            else DestroyImmediate(target);
         }
     }
 }

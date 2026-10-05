@@ -125,6 +125,15 @@ namespace FollowingTriangle.Runtime
 
             schedule = RecordingSchedule.FromSettings(settings);
             stimulusPresenter.SetVisible(false);
+
+            // 自己三角形は被験者番号の選択とキャリブレーションの間も描かれる（§4.1 常時表示）。
+            // 試行が始まるまで Configure を待つと、その間 Unity の既定値のまま
+            // 直径 1 m の球と条件無視の辺が出てしまう。ここで先に見え方を決めておく。
+            // ForSetup は辺を描かない。理由は ConditionVisuals 側のコメントを参照。
+            if (selfTriangleView != null)
+            {
+                selfTriangleView.Configure(ConditionVisuals.ForSetup(settings));
+            }
         }
 
         private void OnDestroy()

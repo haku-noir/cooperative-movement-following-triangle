@@ -76,5 +76,31 @@ namespace FollowingTriangle.Core
                 drawEdges = DrawsEdges(condition),
             };
         }
+
+        /// <summary>
+        /// 試行が始まる前（被験者番号の選択・キャリブレーション）の見え方。
+        ///
+        /// **辺を描かない。** 辺は C3 のみの要因（§4.1）なので、教示より前に見せると
+        /// 「3 点は三角形である」という枠組みを被験者に与えてしまう。それは
+        /// C1 → C2 の差（教示＝認知的枠組みの効果, §0.2）として測ろうとしている
+        /// ものそのものであり、先に与えてしまえば C1 が C1 でなくなる。
+        ///
+        /// 頂点の見え方（球の大きさ・色）は条件に依存しないので、本番と同じにする。
+        /// キャリブレーションでは被験者が基準姿勢を取る必要があり、
+        /// 自分の頂点が見えていたほうがよい。
+        /// </summary>
+        public static TriangleVisualConfig ForSetup(ExperimentSettings settings)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+
+            return new TriangleVisualConfig
+            {
+                vertexSphereDiameter = settings.VertexSphereDiameter,
+                edgeLineWidth = settings.EdgeLineWidth,
+                vertexColor = settings.VertexColor,
+                edgeColor = settings.EdgeColor,
+                drawEdges = false,
+            };
+        }
     }
 }

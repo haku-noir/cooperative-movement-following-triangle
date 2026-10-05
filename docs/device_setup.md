@@ -110,6 +110,7 @@ adb devices
 | 設定 | 値 | 根拠 |
 |---|---|---|
 | Hand Tracking Support | `ControllersAndHands` | 仕様書 §1 |
+| AndroidManifest.xml | ハンドトラッキングの feature / permission を付与 | 仕様書 §2.3 |
 | Android アーキテクチャ | ARM64 | Quest の要件 |
 | スクリプティングバックエンド | IL2CPP | 同上 |
 | minSdkVersion | 32 | Horizon OS の要件 |
@@ -120,7 +121,17 @@ adb devices
 > **V1/V2（両手の頂点）が取れません。** しかもエディタ上のモック検証では
 > この問題が一切現れないため、実機で初めて発覚します。
 
+> **AndroidManifest.xml も同時に更新されます。**
+> プロジェクト設定を変えただけでは manifest に
+> `oculus.software.handtracking` と `com.oculus.permission.HAND_TRACKING` が
+> 入らず、**ビルドした APK でだけ手が取れません。**
+>
+> さらにやっかいなのは、Quest Link 経由では PC 側のランタイムが権限を扱うため、
+> **Link で試しているあいだはこの不備が一切症状として現れない**ことです。
+> Link で動いたから大丈夫、とは言えません。
+
 いつでも **`Verify Quest Configuration`** で現在の状態を確認できます。
+manifest の実内容も確認するので、設定だけ直して manifest が古いままの状態を検出できます。
 
 ---
 
@@ -252,7 +263,33 @@ adb install -r <出力した.apk>
 記録モードには**低信頼になったら演者に警告する機能**があるので、
 収録中にその場で気づけます。
 
-### 7-4. 頂点球の視認性（§10-1）
+### 7-4. 文字サイズ
+
+HUD と教示文の大きさは **視角（度）** で指定します。world 単位ではなく視角にしているのは、
+読みやすさが網膜像の大きさで決まるためです。提示距離を変えても見た目が変わりません。
+
+`RecorderHud` コンポーネントの項目：
+
+| 項目 | 既定 | 意味 |
+|---|---|---|
+| `Line Height Degrees` | 2.4 | 1 行の高さ。1.5 m 先で約 6.3 cm、文字そのものは約 1.6 度 |
+| `Panel Width Degrees` | 30 | 折り返し幅。日本語で 1 行あたり約 19 文字 |
+| `Distance Meters` | 1.5 | 頭部からの距離。サイズ計算にも使う |
+
+**Play を止めずに調整できます。** インスペクタで値を変えるとその場で反映されます。
+Quest Link なら、かぶったまま値を動かして決められます。
+
+目安：
+
+- 2.4 度 → Quest 3 で漢字 1 文字あたり約 40 px。画数の多い漢字も読める
+- 1.5 度 → 約 25 px。読めるが「験」「観」のような画数の多い字は潰れ始める
+- 1.0 度以下 → 日本語には小さすぎる
+
+> fontSize を直接指定する項目は意図的に無くしてあります。
+> TMP の fontSize は world 単位に紐づくため、距離を変えた瞬間に見た目が崩れ、
+> 「被験者に何度の大きさで見せたか」も言えなくなります。
+
+### 7-5. 頂点球の視認性（§10-1）
 
 背景グリッドに埋もれないか、明るすぎないかを確認してください。
 `ExperimentSettings` の `Vertex Color` / `Edge Color` で変更します。
@@ -295,6 +332,8 @@ adb push instructions.json /sdcard/Android/data/<パッケージ名>/files/
 ## 9. 実機に持っていく前のチェックリスト
 
 - [ ] `Verify Quest Configuration` がすべて OK
+      （AndroidManifest のハンドトラッキング許可も含む。Link で動いても APK で
+      動くとは限らない）
 - [ ] `Build Device Scenes` を実行済み
 - [ ] 刺激 3 本（`take1` / `take2` / `take3`）を**実機の記録モードで**撮影済み
       （合成刺激は `performerId = SYNTHETIC`。本番には使わない）

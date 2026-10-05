@@ -27,6 +27,7 @@ namespace FollowingTriangle.Editor
 
             ApplyHandTracking(report);
             ApplyAndroidSettings(report);
+            RegenerateAndroidManifest(report);
 
             report.AppendLine();
             report.Append(BuildVerificationReport(out bool allSatisfied));
@@ -59,6 +60,41 @@ namespace FollowingTriangle.Editor
 
             OVRProjectConfig.CommitProjectConfig(config);
             report.AppendLine("  Hand Tracking Support = ControllersAndHands");
+        }
+
+        /// <summary>
+        /// AndroidManifest.xml を現在のプロジェクト設定から作り直す。
+        ///
+        /// handTrackingSupport を変えても、manifest を再生成しないと
+        /// oculus.software.handtracking と com.oculus.permission.HAND_TRACKING が
+        /// APK に入らない。結果として **ビルドした APK ではハンドトラッキングが
+        /// 動かず、V1/V2 が取れない**（§2.3）。
+        ///
+        /// Quest Link 経由では PC 側のランタイムが権限を扱うため、この不備は
+        /// Link で試しているあいだは一切症状として現れない。実機ビルドで初めて
+        /// 発覚する種類の抜けなので、設定と manifest を必ず同時に更新する。
+        /// </summary>
+        private static void RegenerateAndroidManifest(StringBuilder report)
+        {
+            try
+            {
+                if (OVRManifestPreprocessor.DoesAndroidManifestExist())
+                {
+                    // 既存の独自記述を保ったまま OVR 関連のタグだけ更新する。
+                    OVRManifestPreprocessor.UpdateAndroidManifest();
+                    report.AppendLine("  AndroidManifest.xml を更新しました");
+                }
+                else
+                {
+                    OVRManifestPreprocessor.GenerateManifestForSubmission();
+                    report.AppendLine("  AndroidManifest.xml を生成しました");
+                }
+            }
+            catch (System.Exception exception)
+            {
+                report.AppendLine(
+                    $"  AndroidManifest.xml を更新できませんでした: {exception.Message}");
+            }
         }
 
         private static void ApplyAndroidSettings(StringBuilder report)
@@ -99,6 +135,14 @@ namespace FollowingTriangle.Editor
                 config != null ? config.handTrackingSupport.ToString() : "不明",
                 "ControllersAndHands（ControllersOnly だと V1/V2 が取れない）");
 
+            // manifest にハンドトラッキングの許可が入っているか。
+            // プロジェクト設定だけ直して manifest を忘れると、APK でだけ手が取れない。
+            bool manifestOk = HandTrackingDeclaredInManifest(out string manifestState);
+            allSatisfied &= Line(report, manifestOk || !handsOk,
+                "§2.3 AndroidManifest のハンドトラッキング許可",
+                manifestState,
+                "oculus.software.handtracking と com.oculus.permission.HAND_TRACKING");
+
             bool architectureOk = PlayerSettings.Android.targetArchitectures == AndroidArchitecture.ARM64;
             allSatisfied &= Line(report, architectureOk,
                 "Android アーキテクチャ",
@@ -133,6 +177,32 @@ namespace FollowingTriangle.Editor
                 "XR Plug-in Management の Android タブで OpenXR を有効化");
 
             return report.ToString();
+        }
+
+        /// <summary>
+        /// AndroidManifest.xml にハンドトラッキングの宣言があるかを、ファイルの実内容で確認する。
+        /// プロジェクト設定を見るだけでは、manifest が古いままの状態を見逃す。
+        /// </summary>
+        private static bool HandTrackingDeclaredInManifest(out string state)
+        {
+            const string manifestPath = "Assets/Plugins/Android/AndroidManifest.xml";
+
+            if (!System.IO.File.Exists(manifestPath))
+            {
+                state = "manifest が未生成";
+                return false;
+            }
+
+            string xml = System.IO.File.ReadAllText(manifestPath);
+
+            bool hasFeature = xml.Contains("oculus.software.handtracking");
+            bool hasPermission = xml.Contains("com.oculus.permission.HAND_TRACKING");
+
+            state = hasFeature && hasPermission
+                ? "あり"
+                : $"不足 (feature={hasFeature}, permission={hasPermission})";
+
+            return hasFeature && hasPermission;
         }
 
         private static bool Line(

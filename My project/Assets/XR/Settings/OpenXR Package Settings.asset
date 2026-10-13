@@ -1165,7 +1165,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4710975c7840e7d499bbb3757c22b0a5, type: 3}
   m_Name: MetaXRSubsampledLayout Android
   m_EditorClassIdentifier: Oculus.VR::Meta.XR.MetaXRSubsampledLayout
-  m_enabled: 0
+  m_enabled: 1
   nameUi: Meta XR Subsampled Layout
   version: 0.0.1
   featureIdInternal: com.meta.openxr.feature.subsampledLayout
@@ -1234,37 +1234,37 @@ MonoBehaviour:
   m_Name: Standalone
   m_EditorClassIdentifier: Unity.XR.OpenXR::UnityEngine.XR.OpenXR.OpenXRSettings
   features:
-  - {fileID: -2631477231910399886}
-  - {fileID: -1851879154848934881}
+  - {fileID: 6302976929226104720}
   - {fileID: -3853963597184983110}
-  - {fileID: -545582191919270383}
+  - {fileID: -9001957011768813476}
+  - {fileID: 1933726958344327295}
+  - {fileID: 3863433459251545257}
+  - {fileID: 121931631817710205}
+  - {fileID: 5357338709042904404}
+  - {fileID: -767621067083992555}
   - {fileID: 3486372043038598137}
   - {fileID: 4717204102756512098}
   - {fileID: 2464537346154195468}
-  - {fileID: 6302976929226104720}
-  - {fileID: 5357338709042904404}
   - {fileID: -2412431412482035436}
   - {fileID: 7953014248340292678}
-  - {fileID: 5195144265590206192}
-  - {fileID: -1426976727806154165}
-  - {fileID: -8667827399955961287}
-  - {fileID: -2670697186004779257}
-  - {fileID: -767621067083992555}
-  - {fileID: -9001957011768813476}
-  - {fileID: -4000747071680832324}
-  - {fileID: 8883508299704679892}
   - {fileID: -1093598388110430716}
-  - {fileID: 8644047591557544999}
   - {fileID: -3763586894630052631}
-  - {fileID: -5925177232753585098}
-  - {fileID: 1933726958344327295}
-  - {fileID: 121931631817710205}
-  - {fileID: -8542989013491783995}
-  - {fileID: 1066533825671640806}
-  - {fileID: -1768362150832664720}
-  - {fileID: 3863433459251545257}
+  - {fileID: 8883508299704679892}
+  - {fileID: -8667827399955961287}
   - {fileID: -1369230023242345532}
+  - {fileID: -8542989013491783995}
+  - {fileID: -1768362150832664720}
   - {fileID: 8847528577503304802}
+  - {fileID: -1426976727806154165}
+  - {fileID: 8644047591557544999}
+  - {fileID: -1851879154848934881}
+  - {fileID: -4000747071680832324}
+  - {fileID: 1066533825671640806}
+  - {fileID: 5195144265590206192}
+  - {fileID: -2631477231910399886}
+  - {fileID: -2670697186004779257}
+  - {fileID: -545582191919270383}
+  - {fileID: -5925177232753585098}
   customLoaderName: 
   m_renderMode: 1
   m_latencyOptimization: 0

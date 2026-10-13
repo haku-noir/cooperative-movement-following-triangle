@@ -126,6 +126,13 @@ namespace FollowingTriangle.Editor
             }
         }
 
+        /// <summary>
+        /// 短い試行の設定アセットを用意する。実機の見え方確認シーン
+        /// （DeviceSceneBuilder.BuildPreviewScene）とも共有する。
+        /// 設定と刺激の区間長を一致させる必要があるため、作る場所を 1 つにしておく。
+        /// </summary>
+        public static ExperimentSettings EnsurePreviewSettings() => EnsureQuickTestSettings();
+
         private static ExperimentSettings EnsureQuickTestSettings()
         {
             // 既定値から作り直す。前回の実行で誰かが値を変えていても、

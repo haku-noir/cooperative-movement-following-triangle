@@ -32,6 +32,15 @@ namespace FollowingTriangle.Editor
         private const string RecorderScenePath =
             SceneBuildUtility.SceneDirectory + "/RecorderDevice.unity";
 
+        /// <summary>見え方を確認するための短い試行のシーン（実機・本番データ用ではない）。</summary>
+        private const string PreviewScenePath =
+            SceneBuildUtility.SceneDirectory + "/ExperimentDevicePreview.unity";
+
+        private const string PreviewSettingsPath =
+            SceneBuildUtility.SettingsDirectory + "/ExperimentSettings.QuickTest.asset";
+
+        private static readonly string[] PreviewStimulusIds = { "qt1", "qt2", "qt3" };
+
         // 仕様書 §1 / §2.3 が要求する設定値。SDK のソースから確認した数値。
         private const int TrackingOriginFloorLevel = 1;   // OVRPlugin.TrackingOrigin.FloorLevel
         private const int HandLeft = 0;                   // OVRPlugin.Hand / SkeletonType / MeshType
@@ -72,12 +81,92 @@ namespace FollowingTriangle.Editor
                 "Build Settings にも登録しました。Boot シーンのモード選択から遷移します。");
         }
 
-        private static void BuildExperimentScene()
+        /// <summary>
+        /// 見え方を確認するための実機シーンを作る（仕様書 §4 の確認用、本番データ用ではない）。
+        ///
+        /// 本番は 1 試行 93 秒 × 3 で約 5 分かかり、順序も割付（§5.5）で固定されるため
+        /// 「C1 と C3 を見比べる」には向かない。そこで短い試行の設定と、それに合わせて
+        /// 生成した刺激を使う。走るコードは本番とまったく同じ ExperimentDriver で、
+        /// 差は設定アセットと刺激 ID だけ。
+        ///
+        /// 本番と分けてあるもの
+        ///   設定     ExperimentSettings.QuickTest.asset（1 試行 16 秒）
+        ///   刺激     qt1 / qt2 / qt3（短い区間長に合わせて生成）
+        ///   被験者   PV01…（本番のプロファイルを上書きしない, §5.2）
+        ///   ログ     logs-quicktest/
+        /// </summary>
+        [MenuItem("Following Triangle/Device (Quest)/Build Preview Scene (short trials)")]
+        public static void BuildPreviewScene()
+        {
+            const string title = "Build Preview Scene";
+            if (!SceneBuildUtility.CanBuildScene(title)) return;
+
+            TmpEssentialResourcesInstaller.WarnIfMissing(title);
+            JapaneseFontSetup.EnsureFontAsset();
+
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(CameraRigPrefabPath) == null)
+            {
+                Debug.LogError(
+                    $"[{title}] {CameraRigPrefabPath} が見つかりません。" +
+                    "Meta XR SDK が導入されているか確認してください。");
+                return;
+            }
+
+            // 短い設定と、それに合わせた刺激を用意する。
+            // 刺激の区間長が設定と食い違うと、「区間2（並進のみ）」のつもりの時間帯に
+            // 別の運動が再生される。
+            var settings = QuickTestSetup.EnsurePreviewSettings();
+            if (settings == null)
+            {
+                Debug.LogError($"[{title}] プレビュー用の設定を用意できませんでした。");
+                return;
+            }
+
+            if (!SyntheticRecordingGenerator.GenerateThreeStimuli(settings, "qt"))
+            {
+                Debug.LogError($"[{title}] 刺激の生成に失敗しました。");
+                return;
+            }
+
+            BuildExperimentScene(PreviewSettingsPath, PreviewScenePath, PreviewStimulusIds);
+            RegisterScene(PreviewScenePath);
+
+            var reloaded = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(PreviewSettingsPath);
+            float trial = reloaded != null ? reloaded.TrialDurationSeconds : 0f;
+
+            Debug.Log(
+                $"[{title}] 見え方確認用のシーンを生成しました。\n" +
+                $"  {PreviewScenePath}\n" +
+                $"  1 試行 {trial:F0} 秒 × 3 試行（C1 → C2 → C3 の順）\n" +
+                $"  刺激 {string.Join(" / ", PreviewStimulusIds)}  被験者 PV01\n" +
+                "\n" +
+                "このシーンを開いて Play してください。\n" +
+                "  本番データには使えません（刺激が合成録画で、区間長も本番と違います）");
+        }
+
+        private static void BuildExperimentScene() =>
+            BuildExperimentScene(SceneBuildUtility.SettingsPath, ExperimentScenePath, null);
+
+        /// <summary>
+        /// 実験モードの実機シーンを組み立てる。
+        ///
+        /// 本番とプレビューで同じ経路を通す。差は与える設定アセットと刺激 ID だけで、
+        /// ExperimentDriver 以下は同一のコードが走る。
+        /// </summary>
+        /// <param name="stimulusIds">刺激 ID。null なら StimulusCatalog の既定のまま。</param>
+        private static void BuildExperimentScene(
+            string settingsPath, string scenePath, string[] stimulusIds)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            var settings = SceneBuildUtility.ReloadSettings();
-            if (settings == null) return;
+            // NewScene の後に読み直す。持ち越したインスタンスを配線すると
+            // 保存時に {fileID: 0} になる。
+            var settings = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(settingsPath);
+            if (settings == null)
+            {
+                Debug.LogError($"[DeviceSceneBuilder] {settingsPath} を読み込めませんでした。");
+                return;
+            }
 
             SceneBuildUtility.ApplyCommonRenderSettings();
             SceneBuildUtility.CreateBackgroundRoom();
@@ -100,6 +189,11 @@ namespace FollowingTriangle.Editor
             var catalog = new GameObject("Stimulus Catalog").AddComponent<StimulusCatalog>();
             SceneBuildUtility.SetPrivateObjectField(catalog, "settings", settings);
 
+            if (stimulusIds != null)
+            {
+                SceneBuildUtility.SetPrivateStringArray(catalog, "stimulusIds", stimulusIds);
+            }
+
             var hud = new GameObject("HUD").AddComponent<RecorderHud>();
             SceneBuildUtility.SetPrivateObjectField(hud, "headTransform", centerEyeAnchor);
 
@@ -116,8 +210,15 @@ namespace FollowingTriangle.Editor
             SceneBuildUtility.SetPrivateObjectField(driver, "stimulusCatalog", catalog);
             SceneBuildUtility.SetPrivateObjectField(driver, "hud", hud);
 
+            // プレビューでは被験者 ID の接頭辞を分ける。本番のプロファイルを
+            // 上書きしてしまうと、同一被験者で L が変わり条件間比較が崩れる（§5.2）。
+            if (stimulusIds != null)
+            {
+                SceneBuildUtility.SetPrivateString(driver, "participantIdPrefix", "PV");
+            }
+
             rig.name = "OVRCameraRig";
-            SceneBuildUtility.SaveScene(scene, ExperimentScenePath);
+            SceneBuildUtility.SaveScene(scene, scenePath);
         }
 
         private static void BuildRecorderScene()
@@ -274,15 +375,20 @@ namespace FollowingTriangle.Editor
 
         private static void RegisterScenes()
         {
+            foreach (string path in new[] { ExperimentScenePath, RecorderScenePath })
+            {
+                RegisterScene(path);
+            }
+        }
+
+        private static void RegisterScene(string scenePath)
+        {
             var scenes = new System.Collections.Generic.List<EditorBuildSettingsScene>(
                 EditorBuildSettings.scenes);
 
-            foreach (string path in new[] { ExperimentScenePath, RecorderScenePath })
-            {
-                if (scenes.Exists(s => s.path == path)) continue;
-                scenes.Add(new EditorBuildSettingsScene(path, true));
-            }
+            if (scenes.Exists(s => s.path == scenePath)) return;
 
+            scenes.Add(new EditorBuildSettingsScene(scenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
         }
     }

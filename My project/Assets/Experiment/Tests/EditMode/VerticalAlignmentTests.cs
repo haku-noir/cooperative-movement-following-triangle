@@ -198,6 +198,143 @@ namespace FollowingTriangle.Tests
         }
 
         // ------------------------------------------------------------------
+        // 鉛直方向をスケールしない（VerticalShiftOnly）
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// 首も両手も、A の高さ関係を保ったまま同じ量だけ上下する。
+        /// 「身長差に合わせてそのままシフトする」という要求がこの形で満たされる。
+        /// </summary>
+        [Test]
+        public void VerticalShiftOnly_MovesAllThreeVerticesByTheSameAmount()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                a, b, calibrationA, calibrationB);
+
+            float shiftV0 = transform.Apply(a.V0).y - a.V0.y;
+            float shiftV1 = transform.Apply(a.V1).y - a.V1.y;
+            float shiftV2 = transform.Apply(a.V2).y - a.V2.y;
+
+            Assert.That(shiftV1, Is.EqualTo(shiftV0).Within(1e-5f), "左手も同じ量だけ動く");
+            Assert.That(shiftV2, Is.EqualTo(shiftV0).Within(1e-5f), "右手も同じ量だけ動く");
+        }
+
+        /// <summary>シフト量は身長差そのもの。</summary>
+        [Test]
+        public void VerticalShiftOnly_ShiftsByTheHeightDifference()
+        {
+            const float heightA = 1.80f;
+            const float heightB = 1.55f;
+
+            var (a, calibrationA) = Person(heightA, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(heightB, 0.26f, 0.40f, 0.03f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(transform.Apply(a.V0).y - a.V0.y,
+                Is.EqualTo(heightB - heightA).Within(1e-4f));
+        }
+
+        /// <summary>
+        /// A の上下方向の構えがそのまま残ること。
+        /// 首から手までの高さの差が A のまま保たれる。
+        /// </summary>
+        [Test]
+        public void VerticalShiftOnly_PreservesTheVerticalShapeOfA()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                a, b, calibrationA, calibrationB);
+
+            float before = a.V0.y - a.V1.y;
+            float after = transform.Apply(a.V0).y - transform.Apply(a.V1).y;
+
+            Assert.That(after, Is.EqualTo(before).Within(1e-5f));
+        }
+
+        /// <summary>
+        /// NeckHeight では手の高さにスケールが掛かる。2 方式の違いはここだけ。
+        /// </summary>
+        [Test]
+        public void NeckHeight_ScalesTheHandHeightWhileVerticalShiftOnlyDoesNot()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var scaled = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, calibrationA, calibrationB);
+            var shifted = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                a, b, calibrationA, calibrationB);
+
+            // 首はどちらも同じ高さに来る。
+            Assert.That(shifted.Apply(a.V0).y, Is.EqualTo(scaled.Apply(a.V0).y).Within(1e-5f));
+
+            // 手の高さは違う。スケールが 1 でない限り一致しない。
+            Assert.That(scaled.scale, Is.Not.EqualTo(1f).Within(0.01f), "前提: スケールが 1 でない");
+            Assert.That(shifted.Apply(a.V1).y,
+                Is.Not.EqualTo(scaled.Apply(a.V1).y).Within(1e-3f));
+        }
+
+        /// <summary>
+        /// 水平方向にはどの方式でもスケールが掛かる。鉛直だけの違いに留めている。
+        /// </summary>
+        [Test]
+        public void VerticalShiftOnly_StillScalesHorizontally()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                a, b, calibrationA, calibrationB);
+
+            // 両手の間隔は水平方向なのでスケールされる。
+            float before = Vector3.Distance(a.V1, a.V2);
+            float after = Vector3.Distance(transform.Apply(a.V1), transform.Apply(a.V2));
+
+            Assert.That(after, Is.EqualTo(before * transform.scale).Within(1e-4f));
+        }
+
+        [Test]
+        public void ScaleVerticalFlag_RecordsWhichWayWasUsed()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            foreach (var (alignment, expected) in new[]
+                     {
+                         (VerticalAlignment.FromBaselineFit, true),
+                         (VerticalAlignment.NeckHeight, true),
+                         (VerticalAlignment.VerticalShiftOnly, false),
+                     })
+            {
+                var transform = Registration.Solve(
+                    RegistrationMethod.ThreeVertexLeastSquares, alignment,
+                    a, b, calibrationA, calibrationB);
+
+                Assert.That(transform.scaleVertical, Is.EqualTo(expected), $"{alignment}");
+            }
+        }
+
+        /// <summary>Identity は鉛直方向もスケールする側（従来どおり）。</summary>
+        [Test]
+        public void Identity_ScalesVertically()
+        {
+            Assert.That(StimulusTransform.Identity.scaleVertical, Is.True);
+        }
+
+        // ------------------------------------------------------------------
         // 退避の経路
         // ------------------------------------------------------------------
 
@@ -254,14 +391,14 @@ namespace FollowingTriangle.Tests
         // ------------------------------------------------------------------
 
         [Test]
-        public void Settings_DefaultToNeckHeight()
+        public void Settings_DefaultToVerticalShiftOnly()
         {
             var settings = SettingsEditing.CreateDefault();
 
             try
             {
                 Assert.That(settings.VerticalAlignment,
-                    Is.EqualTo(VerticalAlignment.NeckHeight));
+                    Is.EqualTo(VerticalAlignment.VerticalShiftOnly));
             }
             finally
             {

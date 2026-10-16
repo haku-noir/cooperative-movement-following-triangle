@@ -198,14 +198,15 @@ namespace FollowingTriangle.Core
         private RegistrationMethod registrationMethod = RegistrationMethod.ThreeVertexLeastSquares;
 
         [SerializeField]
-        [Tooltip("高さをどう合わせるか。\n" +
-                 "NeckHeight（既定）: 首頂点の高さを一致させる。身長差がそのまま\n" +
-                 "  高さのシフトになる。首頂点は頭部位置から決まるので、\n" +
-                 "  腕の構え方に左右されない。\n" +
+        [Tooltip("高さをどう合わせるか。どれも水平方向・ヨー・スケールには影響しない。\n" +
+                 "VerticalShiftOnly（既定）: 鉛直方向はスケールせず、身長差ぶんだけ\n" +
+                 "  そのまま平行移動する。首も両手も A の高さ関係を保ったまま上下に動く。\n" +
+                 "  §5.2 の一様スケールからの逸脱（水平だけがスケールされる）。\n" +
+                 "NeckHeight: 首の高さを合わせる。手の高さにはスケールが掛かる。\n" +
                  "FromBaselineFit: 基準姿勢の当てはめから決める（仕様書 §5.3 のまま）。\n" +
                  "  三角形の形が合わないと、ずれが首の高さに出る。\n" +
                  "使用した方式は試行ログのヘッダに記録される。")]
-        private VerticalAlignment verticalAlignment = VerticalAlignment.NeckHeight;
+        private VerticalAlignment verticalAlignment = VerticalAlignment.VerticalShiftOnly;
 
         [SerializeField]
         [Tooltip("再生時に A の首頂点を head pose と現在の d から引き直す。" +

@@ -32,6 +32,18 @@ namespace FollowingTriangle.Core
         /// 当てはめだと腕を高く構えただけで三角形全体の高さが変わる。
         /// </summary>
         NeckHeight = 1,
+
+        /// <summary>
+        /// 鉛直方向はスケールせず、身長差ぶんだけそのまま平行移動する。
+        ///
+        /// 首も両手も A の高さ関係を保ったまま、まとめて上下に動く。
+        /// A の上下方向の構えがそのまま出る。
+        ///
+        /// **仕様書 §5.2 の一様スケールからの逸脱。** 水平だけがスケールされるので、
+        /// 提示される三角形は A の三角形と相似にならない。
+        /// 上下方向の手の到達範囲も体格補正を受けない。
+        /// </summary>
+        VerticalShiftOnly = 2,
     }
 
     public enum RegistrationMethod
@@ -126,12 +138,11 @@ namespace FollowingTriangle.Core
 
             SolveRigid(method, scaledA, baselineB, out float yawDegrees, out Vector3 translation);
 
-            if (verticalAlignment == VerticalAlignment.NeckHeight)
-            {
-                // 首頂点どうしを合わせる。スケールの中心が A の首頂点なので、
-                // A の首は pivot のまま動かない。そこへ B の首の高さを与えるだけ。
-                translation.y = baselineB.V0.y - pivot.y;
-            }
+            // 鉛直方向は、どちらの方式でも「B の首の高さ - A の首の高さ」で合わせる。
+            // スケールを掛けない設定でも A の首は pivot.y のままなので、式は同じ。
+            // 首頂点は頭部位置から決まる（V0 = head - d·up）ので、この差がそのまま身長差。
+            bool alignNeck = verticalAlignment != VerticalAlignment.FromBaselineFit;
+            if (alignNeck) translation.y = baselineB.V0.y - pivot.y;
 
             return new StimulusTransform
             {
@@ -139,6 +150,10 @@ namespace FollowingTriangle.Core
                 scalePivot = pivot,
                 yawDegrees = yawDegrees,
                 translation = translation,
+
+                // VerticalShiftOnly では高さにスケールを掛けない。
+                // 首も両手も A の高さ関係を保ったまま、まとめて上下に動く。
+                scaleVertical = verticalAlignment != VerticalAlignment.VerticalShiftOnly,
             };
         }
 

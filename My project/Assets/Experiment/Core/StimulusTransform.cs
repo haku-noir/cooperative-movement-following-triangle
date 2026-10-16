@@ -46,12 +46,25 @@ namespace FollowingTriangle.Core
         /// <summary>並進 [m]（§5.3）。</summary>
         public Vector3 translation;
 
+        /// <summary>
+        /// 鉛直方向にもスケールを掛けるか。
+        ///
+        /// false にすると、首と両手の高さは A のまま保たれ、身長差ぶんだけ
+        /// そのまま平行移動する。A の上下方向の構えがそのまま出る。
+        ///
+        /// **仕様書 §5.2 は一様スケールを定めている。** false は水平だけを
+        /// スケールすることになり、三角形の形が A と相似でなくなる。
+        /// どちらを使ったかは試行ログのヘッダに残す。
+        /// </summary>
+        public bool scaleVertical;
+
         public static StimulusTransform Identity => new StimulusTransform
         {
             scale = 1f,
             scalePivot = Vector3.zero,
             yawDegrees = 0f,
             translation = Vector3.zero,
+            scaleVertical = true,
         };
 
         /// <summary>ヨー回転だけを取り出したクォータニオン。</summary>
@@ -61,6 +74,11 @@ namespace FollowingTriangle.Core
         public Vector3 Apply(Vector3 point)
         {
             Vector3 scaled = scalePivot + scale * (point - scalePivot);
+
+            // 鉛直方向をスケールしない設定では、高さは A のまま残して
+            // 並進だけで動かす。ヨーは Y 軸まわりなので高さを変えない。
+            if (!scaleVertical) scaled.y = point.y;
+
             return YawRotation * scaled + translation;
         }
 

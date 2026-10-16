@@ -132,6 +132,7 @@ namespace FollowingTriangle.Core
             Comment(builder, "transform_scale_pivot", FormatVector(h.transform.scalePivot));
             Comment(builder, "transform_yaw_deg", h.transform.yawDegrees.ToString(AngleFormat, Invariant));
             Comment(builder, "transform_translation", FormatVector(h.transform.translation));
+            Comment(builder, "transform_scale_vertical", h.transform.scaleVertical ? "1" : "0");
             Comment(builder, "a_columns_are", "post_transform");
 
             // §1 実行環境

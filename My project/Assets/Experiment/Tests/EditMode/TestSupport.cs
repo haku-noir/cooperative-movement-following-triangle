@@ -1,4 +1,5 @@
 using FollowingTriangle.Core;
+using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 
@@ -90,6 +91,34 @@ namespace FollowingTriangle.Tests
         {
             var serialized = new SerializedObject(settings);
             serialized.FindProperty(fieldName).intValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // ------------------------------------------------------------------
+        // ScriptableObject 以外（MonoBehaviour など）にも使える版
+        // ------------------------------------------------------------------
+
+        /// <summary>enum / int の private [SerializeField] を書き換える。</summary>
+        public static void SetPrivateInt(Object target, string fieldName, int value)
+        {
+            var serialized = new SerializedObject(target);
+            var property = serialized.FindProperty(fieldName);
+            Assert.That(property, Is.Not.Null, $"{target.GetType().Name}.{fieldName} が見つかりません");
+
+            // enum と int の両方を同じ呼び出しで扱えるようにする。
+            if (property.propertyType == SerializedPropertyType.Enum) property.enumValueIndex = value;
+            else property.intValue = value;
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        public static void SetPrivateString(Object target, string fieldName, string value)
+        {
+            var serialized = new SerializedObject(target);
+            var property = serialized.FindProperty(fieldName);
+            Assert.That(property, Is.Not.Null, $"{target.GetType().Name}.{fieldName} が見つかりません");
+
+            property.stringValue = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
     }

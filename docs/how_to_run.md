@@ -1,6 +1,6 @@
 # 実行方法（入口）
 
-最終更新：2026-10-20
+最終更新：2026-10-23
 
 目的で選んでください。
 
@@ -98,12 +98,30 @@ B（Link）では以下の 2 項目が NG のままでも動きます。C（APK�
 
 ### 条件の ON/OFF と刺激の切り替え
 
-`ExperimentSettings.QuickTest` で設定し、**`Build Preview Scene` を実行し直します**。
+場所は `My project/Assets/Experiment/Settings/ExperimentSettings.QuickTest.asset` です。
+Project ウィンドウで `Assets > Experiment > Settings` を開き、クリックすると
+Inspector に出ます。
 
-| 項目 | 内容 |
+| 項目 | 反映のタイミング |
 |---|---|
-| `Use C1` / `Use C2` / `Use C3` | 実施する条件。外した条件は提示されません |
-| `Synthetic Stimulus Variant` | `Default` / `NarrowHands`（既定） |
+| `Synthetic Stimulus Variant` | **Play し直すだけ**（シーンの作り直し不要） |
+| `Use C1` / `Use C2` / `Use C3` | **Play し直すだけ** |
+
+刺激 ID はシーンに焼き込まず設定から毎回導出します。焼き込むと
+「切り替えたのに前のまま」になるためです。
+
+Play 時にどの変種で走っているかが Console に出ます。
+
+```
+[StimulusCatalog] 見つかった刺激 3/3（変種 NarrowHands: qtn1 / qtn2 / qtn3）
+```
+
+刺激が無いときは実行すべきメニューまで出ます。
+
+```
+[StimulusCatalog] ... 不足: qtn1, qtn2, qtn3
+Following Triangle > Device (Quest) > Build Preview Scene を実行すると生成されます。
+```
 
 **刺激の変種**
 
@@ -115,8 +133,12 @@ B（Link）では以下の 2 項目が NG のままでも動きます。C（APK�
 Quest 3 の水平視野は約 110 度なので、`Default` では**静止時点で両手が視野の端か外**に来ます。
 2 頂点を同時に見るのが難しいのは幾何的な帰結です。
 
-メニューは**両方の変種を生成**します（ID が別なので上書きされません）。
-シーンの `Stimulus Catalog > Stimulus Ids` を直接書き換えても切り替わります。
+`Build Preview Scene` は**両方の変種を生成**します（ID が別なので上書きされません）。
+1 回実行しておけば、以降は設定を変えて Play し直すだけで切り替わります。
+
+> 既存の設定アセットでは、新しく追加した項目が `Default` のまま入っていることが
+> あります（追加前に保存された項目は C# の初期値ではなく型の既定値になる）。
+> 一度 Inspector で明示的に選んでください。
 
 > `NarrowHands` は横に詰めた分を前に出しています（`armForward` 0.20 → 0.35 m）。
 > 三角形がつぶれて §7.2 の退化に近づくのを避けるためです。

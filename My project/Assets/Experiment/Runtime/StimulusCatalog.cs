@@ -18,14 +18,46 @@ namespace FollowingTriangle.Runtime
         [SerializeField] private ExperimentSettings settings;
 
         [SerializeField]
+        [Tooltip("刺激 ID をどこから決めるか。\n" +
+                 "Explicit: 下の Stimulus Ids をそのまま使う（本番）。\n" +
+                 "SyntheticVariant: ExperimentSettings の Synthetic Stimulus Variant から\n" +
+                 "毎回導出する（見え方確認用）。シーンを作り直さずに切り替えられる。")]
+        private StimulusIdSource stimulusIdSource = StimulusIdSource.Explicit;
+
+        [SerializeField]
         [Tooltip("刺激の recordingId を提示順とは無関係に 3 つ並べる。" +
-                 "ここでの並び順が刺激番号 1, 2, 3 になる。")]
+                 "ここでの並び順が刺激番号 1, 2, 3 になる。" +
+                 "Stimulus Id Source が SyntheticVariant のときは使われない。")]
         private string[] stimulusIds = { "take1", "take2", "take3" };
+
+        [SerializeField]
+        [Tooltip("SyntheticVariant のときの ID の接頭辞。qt → qt1.. / qtn1..")]
+        private string syntheticIdPrefix = "qt";
 
         private readonly Dictionary<string, string> pathById = new Dictionary<string, string>();
         private bool scanned;
 
-        public int DeclaredCount => stimulusIds != null ? stimulusIds.Length : 0;
+        /// <summary>
+        /// 実際に使う刺激 ID。
+        ///
+        /// SyntheticVariant のときは設定から毎回導出する。シーンに焼き込むと、
+        /// 設定を変えてもシーンを作り直すまで効かず、「切り替えたのに前のまま」
+        /// という状態になる（実際にそうなった）。
+        /// </summary>
+        public string[] EffectiveStimulusIds
+        {
+            get
+            {
+                if (stimulusIdSource == StimulusIdSource.SyntheticVariant && settings != null)
+                {
+                    return settings.SyntheticStimulusVariant.IdsFor(syntheticIdPrefix);
+                }
+
+                return stimulusIds ?? new string[0];
+            }
+        }
+
+        public int DeclaredCount => EffectiveStimulusIds.Length;
 
         /// <summary>
         /// 宣言した刺激がすべて揃っているか。
@@ -70,7 +102,7 @@ namespace FollowingTriangle.Runtime
                 pathById[id] = path;
             }
 
-            foreach (string id in stimulusIds ?? new string[0])
+            foreach (string id in EffectiveStimulusIds)
             {
                 if (pathById.ContainsKey(id)) found.Add(id);
                 else missing.Add(id);
@@ -83,11 +115,28 @@ namespace FollowingTriangle.Runtime
 
             LastScanSummary =
                 $"見つかった刺激 {found.Count}/{DeclaredCount}" +
+                (stimulusIdSource == StimulusIdSource.SyntheticVariant && settings != null
+                    ? $"（変種 {settings.SyntheticStimulusVariant}: " +
+                      $"{string.Join(" / ", EffectiveStimulusIds)}）"
+                    : "") +
                 (missing.Count > 0 ? $"、不足: {string.Join(", ", missing)}" : "") +
                 (invalid.Count > 0 ? $"、無効フラグ付きで除外: {string.Join(" / ", invalid)}" : "");
 
-            if (IsComplete) Debug.Log($"[{nameof(StimulusCatalog)}] {LastScanSummary}");
-            else Debug.LogError($"[{nameof(StimulusCatalog)}] {LastScanSummary}");
+            if (IsComplete)
+            {
+                // どの刺激で走っているかを毎回出す。変種を切り替えたつもりで
+                // 前のまま走っていても気づけるようにする。
+                Debug.Log($"[{nameof(StimulusCatalog)}] {LastScanSummary}");
+                return;
+            }
+
+            // 足りないときは「何をすれば用意できるか」まで出す。
+            // ID だけ出しても、生成メニューを知らなければ手が止まる。
+            string remedy = stimulusIdSource == StimulusIdSource.SyntheticVariant
+                ? "Following Triangle > Device (Quest) > Build Preview Scene を実行すると生成されます。"
+                : "実機の記録モード（RecorderDevice）で撮影し、Recording Id を一致させてください。";
+
+            Debug.LogError($"[{nameof(StimulusCatalog)}] {LastScanSummary}\n{remedy}");
         }
 
         /// <summary>
@@ -102,7 +151,8 @@ namespace FollowingTriangle.Runtime
 
             if (!scanned) Scan();
 
-            if (stimulusIds == null || stimulusIds.Length == 0)
+            var ids = EffectiveStimulusIds;
+            if (ids.Length == 0)
             {
                 error = "刺激 ID が 1 つも設定されていません。";
                 return false;
@@ -111,7 +161,7 @@ namespace FollowingTriangle.Runtime
             // 刺激が 3 本揃っていない場合でも、エディタ検証のために循環させて動かす。
             // ただし IsComplete が false のまま本番データを取ってはならない。
             // その状態は CSV ヘッダの stimulus_catalog_complete に残る。
-            stimulusId = stimulusIds[stimulusIndex % stimulusIds.Length];
+            stimulusId = ids[stimulusIndex % ids.Length];
 
             if (!pathById.TryGetValue(stimulusId, out path))
             {

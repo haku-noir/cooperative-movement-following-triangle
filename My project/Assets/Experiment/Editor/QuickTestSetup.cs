@@ -58,9 +58,17 @@ namespace FollowingTriangle.Editor
             var settings = EnsureQuickTestSettings();
             if (settings == null) return;
 
-            if (!SyntheticRecordingGenerator.GenerateThreeStimuli(settings, StimulusPrefix))
+            // 両方の変種を作る。ID が別なので、設定を変えるだけで切り替えられる。
+            foreach (SyntheticStimulusVariant variant in
+                     System.Enum.GetValues(typeof(SyntheticStimulusVariant)))
             {
-                Debug.LogError($"[{title}] 刺激の生成に失敗しました。中止します。");
+                if (SyntheticRecordingGenerator.GenerateThreeStimuli(
+                        settings, StimulusPrefix, variant))
+                {
+                    continue;
+                }
+
+                Debug.LogError($"[{title}] 刺激の生成に失敗しました（変種 {variant}）。中止します。");
                 return;
             }
 
@@ -223,9 +231,11 @@ namespace FollowingTriangle.Editor
             var catalogObject = new GameObject("Stimulus Catalog");
             var catalog = catalogObject.AddComponent<StimulusCatalog>();
             SceneBuildUtility.SetPrivateObjectField(catalog, "settings", settings);
-            SceneBuildUtility.SetPrivateStringArray(
-                catalog, "stimulusIds",
-                new[] { StimulusPrefix + "1", StimulusPrefix + "2", StimulusPrefix + "3" });
+            // 実機のプレビューシーンと同じ方式にする。設定で刺激の変種を切り替えたら
+            // シーンを作り直さずに効く。
+            SceneBuildUtility.SetPrivateInt(
+                catalog, "stimulusIdSource", (int)StimulusIdSource.SyntheticVariant);
+            SceneBuildUtility.SetPrivateString(catalog, "syntheticIdPrefix", StimulusPrefix);
 
             var hudObject = new GameObject("HUD");
             var hud = hudObject.AddComponent<RecorderHud>();

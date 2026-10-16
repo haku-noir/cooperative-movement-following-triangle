@@ -203,7 +203,12 @@ namespace FollowingTriangle.Editor
 
             if (stimulusIds != null)
             {
-                SceneBuildUtility.SetPrivateStringArray(catalog, "stimulusIds", stimulusIds);
+                // ID をシーンに焼き込まず、設定から毎回導出させる。
+                // 焼き込むと設定で変種を切り替えてもシーンを作り直すまで効かず、
+                // 「切り替えたのに前のまま」になる（実際にそうなった）。
+                SceneBuildUtility.SetPrivateInt(
+                    catalog, "stimulusIdSource", (int)StimulusIdSource.SyntheticVariant);
+                SceneBuildUtility.SetPrivateString(catalog, "syntheticIdPrefix", "qt");
             }
 
             var hud = new GameObject("HUD").AddComponent<RecorderHud>();

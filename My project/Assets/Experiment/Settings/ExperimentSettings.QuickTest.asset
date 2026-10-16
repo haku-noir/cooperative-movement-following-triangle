@@ -36,6 +36,10 @@ MonoBehaviour:
   recomputeNeckVertexOnPlayback: 1
   showOtherTriangleDuringBaseline: 0
   showProgressToParticipant: 0
+  useC1: 1
+  useC2: 0
+  useC3: 1
+  syntheticStimulusVariant: 0
   experiment2:
     varyNeckOffset: 0
     fillTriangle: 0

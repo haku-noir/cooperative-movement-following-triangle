@@ -89,6 +89,13 @@ namespace FollowingTriangle.Core
         /// </summary>
         public bool followsSpecCounterbalance;
 
+        /// <summary>
+        /// 自他を色で区別したか。
+        /// **仕様書 §4.2 は実験1で自他同色を求め、色差は §0.3 でスコープ外。**
+        /// true の記録は実験1の仕様どおりのデータではない。
+        /// </summary>
+        public bool distinguishSelfAndOtherByColor;
+
         public string conditionId = "";
         public string stimulusId = "";
 

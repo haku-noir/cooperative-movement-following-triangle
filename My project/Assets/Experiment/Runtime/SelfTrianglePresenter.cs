@@ -88,7 +88,7 @@ namespace FollowingTriangle.Runtime
         {
             // 条件から描画パラメータへの変換は ConditionVisuals 一箇所に閉じている。
             // ここには条件ごとの分岐を書かない。
-            selfTriangleView.Configure(ConditionVisuals.For(condition, settings));
+            selfTriangleView.Configure(ConditionVisuals.For(condition, settings, TriangleRole.Self));
             appliedCondition = condition;
             configured = true;
         }

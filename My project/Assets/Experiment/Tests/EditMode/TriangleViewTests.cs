@@ -85,7 +85,7 @@ namespace FollowingTriangle.Tests
         [TestCase(Condition.C3)]
         public void ConfiguredSphereDiameter_MatchesSpec(Condition condition)
         {
-            view.Configure(ConditionVisuals.For(condition, settings));
+            view.Configure(ConditionVisuals.For(condition, settings, TriangleRole.Self));
             view.SetVisible(true);
 
             foreach (var sphere in Spheres())
@@ -102,7 +102,7 @@ namespace FollowingTriangle.Tests
         [Test]
         public void ConfiguredEdgeWidth_MatchesSpec()
         {
-            view.Configure(ConditionVisuals.For(Condition.C3, settings));
+            view.Configure(ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self));
             view.SetVisible(true);
 
             Assert.That(Edges().widthMultiplier,
@@ -118,7 +118,7 @@ namespace FollowingTriangle.Tests
         [TestCase(Condition.C3, true)]
         public void EdgeVisibility_FollowsCondition(Condition condition, bool expectEdges)
         {
-            view.Configure(ConditionVisuals.For(condition, settings));
+            view.Configure(ConditionVisuals.For(condition, settings, TriangleRole.Self));
             view.SetVisible(true);
 
             Assert.That(Edges().enabled, Is.EqualTo(expectEdges));
@@ -131,10 +131,10 @@ namespace FollowingTriangle.Tests
         [Test]
         public void ConfigureWhileHidden_DoesNotRevealEdges()
         {
-            view.Configure(ConditionVisuals.For(Condition.C1, settings));
+            view.Configure(ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self));
             view.SetVisible(false);
 
-            view.Configure(ConditionVisuals.For(Condition.C3, settings));
+            view.Configure(ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self));
 
             Assert.That(Edges().enabled, Is.False);
 
@@ -145,7 +145,7 @@ namespace FollowingTriangle.Tests
         [Test]
         public void SetVisibleFalse_HidesEverything()
         {
-            view.Configure(ConditionVisuals.For(Condition.C3, settings));
+            view.Configure(ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self));
             view.SetVisible(true);
             view.SetVisible(false);
 
@@ -171,7 +171,7 @@ namespace FollowingTriangle.Tests
         [Test]
         public void SetupAppearance_ShowsVerticesWithoutEdges()
         {
-            view.Configure(ConditionVisuals.ForSetup(settings));
+            view.Configure(ConditionVisuals.ForSetup(settings, TriangleRole.Self));
             view.SetVisible(true);
 
             foreach (var sphere in Spheres())
@@ -190,9 +190,9 @@ namespace FollowingTriangle.Tests
         [Test]
         public void SetupAppearance_MatchesC1AndC2ForVertices()
         {
-            var setup = ConditionVisuals.ForSetup(settings);
-            var c1 = ConditionVisuals.For(Condition.C1, settings);
-            var c2 = ConditionVisuals.For(Condition.C2, settings);
+            var setup = ConditionVisuals.ForSetup(settings, TriangleRole.Self);
+            var c1 = ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self);
+            var c2 = ConditionVisuals.For(Condition.C2, settings, TriangleRole.Self);
 
             Assert.That(setup, Is.EqualTo(c1));
             Assert.That(setup, Is.EqualTo(c2));

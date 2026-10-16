@@ -65,12 +65,23 @@ namespace FollowingTriangle.Core
         private float edgeLineWidth = 0.01f;
 
         [SerializeField]
-        [Tooltip("頂点球の色。仕様書 §10-1 が未確定のためプレースホルダ。背景との視認性は要確認。")]
-        private Color vertexColor = new Color(0.95f, 0.95f, 0.95f, 1f);
+        [Tooltip("自己と相手を色で区別する。\n" +
+                 "**仕様書 §4.2 は実験1で自他同色を求めており、色差は §0.3 で\n" +
+                 "スコープ外（実験2の要因）とされている。** on のまま取ったデータは\n" +
+                 "実験1の仕様どおりではない。CSV ヘッダに記録される。\n" +
+                 "off にすると自他とも Other Color になり、仕様どおりの同色になる。")]
+        private bool distinguishSelfAndOtherByColor = true;
 
         [SerializeField]
-        [Tooltip("辺の色。実験1では自他同色 (§4.2)。仕様書 §10-1 が未確定のためプレースホルダ。")]
-        private Color edgeColor = new Color(0.95f, 0.95f, 0.95f, 1f);
+        [Tooltip("自分の三角形の色。頂点球と辺の両方に使う。\n" +
+                 "既定は黒。背景は中間グレー (0.32) なので、対比が足りるかは実機で確認 (§10-1)。")]
+        private Color selfColor = new Color(0f, 0f, 0f, 1f);
+
+        [SerializeField]
+        [Tooltip("相手の三角形の色。頂点球と辺の両方に使う。\n" +
+                 "Distinguish が off のときは自他ともこの色になる。\n" +
+                 "仕様書 §10-1 が未確定のためプレースホルダ。背景との視認性は要確認。")]
+        private Color otherColor = new Color(0.95f, 0.95f, 0.95f, 1f);
 
         // ------------------------------------------------------------------
         // §1 技術要件
@@ -179,10 +190,13 @@ namespace FollowingTriangle.Core
 
         [Header("合成刺激の選択（見え方の確認用。本番は実機の録画を使う）")]
         [SerializeField]
-        [Tooltip("どの合成刺激を使うか。\n" +
-                 "Default: 両手の間隔 0.80 m（見開き約 116 度）。仕様書 §9 の暫定値どおりだが視野の外に出る。\n" +
+        [Tooltip("どの合成刺激を使うか。変えたら Play し直すだけで切り替わる。\n" +
+                 "Default: 両手の間隔 0.80 m（見開き約 116 度）。" +
+                 "仕様書 §9 の暫定値どおりだが視野の外に出る。\n" +
                  "NarrowHands: 両手の間隔 0.40 m（見開き約 55 度）。2 頂点を同時に見やすい。\n" +
-                 "切り替えたら Build Preview Scene を実行し直すこと。")]
+                 "NarrowHandsOneHand: 上に加えて区間 4 が「右手だけ動かす」になる。" +
+                 "区間 4 が §5.4 の定義と違う運動になる点に注意。\n" +
+                 "刺激が無い場合は Build Preview Scene を 1 回実行すること。")]
         private SyntheticStimulusVariant syntheticStimulusVariant =
             SyntheticStimulusVariant.NarrowHands;
 
@@ -224,8 +238,20 @@ namespace FollowingTriangle.Core
         public Vector3 ControllerVertexOffset => controllerVertexOffset;
         public float VertexSphereDiameter => vertexSphereDiameter;
         public float EdgeLineWidth => edgeLineWidth;
-        public Color VertexColor => vertexColor;
-        public Color EdgeColor => edgeColor;
+        /// <summary>
+        /// この役割に使う色。頂点球と辺の両方に同じ色を使う。
+        ///
+        /// 色差が off のときは役割に関わらず <see cref="otherColor"/> を返し、
+        /// 仕様書 §4.2 どおりの自他同色になる。
+        /// </summary>
+        public Color ColorFor(TriangleRole role) =>
+            distinguishSelfAndOtherByColor && role == TriangleRole.Self ? selfColor : otherColor;
+
+        /// <summary>
+        /// 自他を色で区別しているか。**実験1の仕様 (§4.2, §0.3) からの逸脱。**
+        /// 記録に残して後から判別できるようにする。
+        /// </summary>
+        public bool DistinguishSelfAndOtherByColor => distinguishSelfAndOtherByColor;
         public float TargetDisplayFrequencyHz => targetDisplayFrequencyHz;
         public float BaselineHoldSeconds => baselineHoldSeconds;
         public float LeadInSeconds => leadInSeconds;
@@ -289,8 +315,10 @@ namespace FollowingTriangle.Core
         [Tooltip("三角形を半透明面で塗りつぶす。未実装。")]
         public bool fillTriangle = false;
 
-        [Tooltip("自己と相手を色で区別する。実験1では自他同色 (§4.2)。未実装。")]
-        public bool distinguishSelfAndOtherByColor = false;
+        // 「自己と相手の色差表示」は依頼により実装し、本体の設定へ移した
+        // （Distinguish Self And Other By Color / Self Color / Other Color）。
+        // ここに残すと二重管理になるため削除してある。
+        // §0.3 のスコープ外項目であることは変わらないので、CSV ヘッダに記録している。
 
         [Tooltip("双方向リアルタイム通信。実験1は録画再生の一方向のみ。未実装。")]
         public bool bidirectionalRealtime = false;
@@ -299,8 +327,7 @@ namespace FollowingTriangle.Core
         public bool usePassthrough = false;
 
         public bool AnyEnabled =>
-            varyNeckOffset || fillTriangle || distinguishSelfAndOtherByColor
-            || bidirectionalRealtime || usePassthrough;
+            varyNeckOffset || fillTriangle || bidirectionalRealtime || usePassthrough;
 
         public void WarnIfEnabled(string assetName)
         {

@@ -39,7 +39,7 @@ MonoBehaviour:
   useC1: 1
   useC2: 0
   useC3: 1
-  syntheticStimulusVariant: 0
+  syntheticStimulusVariant: 1
   experiment2:
     varyNeckOffset: 0
     fillTriangle: 0

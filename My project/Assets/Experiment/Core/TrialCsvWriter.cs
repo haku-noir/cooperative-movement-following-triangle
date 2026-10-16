@@ -95,6 +95,8 @@ namespace FollowingTriangle.Core
                 h.counterbalanceCycleLength.ToString(Invariant));
             Comment(builder, "follows_spec_counterbalance",
                 h.followsSpecCounterbalance ? "1" : "0");
+            Comment(builder, "distinguish_self_and_other_by_color",
+                h.distinguishSelfAndOtherByColor ? "1" : "0");
             Comment(builder, "recompute_neck_vertex_on_playback",
                 h.recomputeNeckVertexOnPlayback ? "true" : "false");
 

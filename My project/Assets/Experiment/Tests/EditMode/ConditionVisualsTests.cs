@@ -30,8 +30,8 @@ namespace FollowingTriangle.Tests
         [Test]
         public void C1AndC2_ProduceIdenticalVisualConfig()
         {
-            var c1 = ConditionVisuals.For(Condition.C1, settings);
-            var c2 = ConditionVisuals.For(Condition.C2, settings);
+            var c1 = ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self);
+            var c2 = ConditionVisuals.For(Condition.C2, settings, TriangleRole.Self);
 
             Assert.That(c2, Is.EqualTo(c1),
                 $"C1 と C2 の表示が異なります。\nC1: {c1}\nC2: {c2}");
@@ -57,8 +57,8 @@ namespace FollowingTriangle.Tests
         [Test]
         public void OnlyEdgeVisibilityDiffersAcrossConditions()
         {
-            var c1 = ConditionVisuals.For(Condition.C1, settings);
-            var c3 = ConditionVisuals.For(Condition.C3, settings);
+            var c1 = ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self);
+            var c3 = ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self);
 
             Assert.That(c3.vertexSphereDiameter, Is.EqualTo(c1.vertexSphereDiameter));
             Assert.That(c3.vertexColor, Is.EqualTo(c1.vertexColor));
@@ -68,18 +68,83 @@ namespace FollowingTriangle.Tests
         }
 
         /// <summary>
-        /// ConditionVisuals.For は「自己か相手か」を受け取らない。
-        /// 同じ条件から作った設定は、自己三角形用でも相手三角形用でも同一になる（仕様書 §4.2）。
+        /// 自他で違えられるのは色だけ。
+        ///
+        /// **自他の色差は仕様書 §0.3 でスコープ外（実験2の要因）、
+        /// §4.2 は実験1で自他同色を求めている。** 依頼により既定で色差を付けたが、
+        /// 色以外（頂点球の大きさ・線幅・辺の有無）が自他で変わる経路は作らない。
+        /// §4.3 の「自他非対称にしてはならない」は辺の有無についての要求。
         /// </summary>
         [Test]
-        public void SelfAndOther_CannotDifferByConstruction()
+        public void SelfAndOther_DifferOnlyInColour()
         {
             foreach (Condition condition in System.Enum.GetValues(typeof(Condition)))
             {
-                var forSelf = ConditionVisuals.For(condition, settings);
-                var forOther = ConditionVisuals.For(condition, settings);
+                var forSelf = ConditionVisuals.For(condition, settings, TriangleRole.Self);
+                var forOther = ConditionVisuals.For(condition, settings, TriangleRole.Other);
+
+                Assert.That(forSelf.vertexSphereDiameter, Is.EqualTo(forOther.vertexSphereDiameter),
+                    $"頂点球の大きさ (condition = {condition})");
+                Assert.That(forSelf.edgeLineWidth, Is.EqualTo(forOther.edgeLineWidth),
+                    $"線幅 (condition = {condition})");
+                Assert.That(forSelf.drawEdges, Is.EqualTo(forOther.drawEdges),
+                    $"辺の有無 (condition = {condition})");
+            }
+        }
+
+        /// <summary>辺は頂点と同じ色にする（依頼どおり）。</summary>
+        [Test]
+        public void EdgesUseTheSameColourAsTheVertices()
+        {
+            foreach (var role in new[] { TriangleRole.Self, TriangleRole.Other })
+            {
+                var visuals = ConditionVisuals.For(Condition.C3, settings, role);
+
+                Assert.That(visuals.edgeColor, Is.EqualTo(visuals.vertexColor), $"role = {role}");
+            }
+        }
+
+        [Test]
+        public void DefaultColours_AreBlackForSelfAndWhiteForOther()
+        {
+            var self = ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self);
+            var other = ConditionVisuals.For(Condition.C1, settings, TriangleRole.Other);
+
+            Assert.That(self.vertexColor, Is.EqualTo(new Color(0f, 0f, 0f, 1f)));
+            Assert.That(other.vertexColor, Is.EqualTo(new Color(0.95f, 0.95f, 0.95f, 1f)));
+        }
+
+        /// <summary>
+        /// 色差を off にすれば仕様書 §4.2 どおりの自他同色に戻れること。
+        /// 逸脱を取り消す道が残っていることを固定する。
+        /// </summary>
+        [Test]
+        public void TurningOffTheColourDistinction_RestoresIdenticalAppearance()
+        {
+            SettingsEditing.SetPrivateBool(settings, "distinguishSelfAndOtherByColor", false);
+
+            foreach (Condition condition in System.Enum.GetValues(typeof(Condition)))
+            {
+                var forSelf = ConditionVisuals.For(condition, settings, TriangleRole.Self);
+                var forOther = ConditionVisuals.For(condition, settings, TriangleRole.Other);
 
                 Assert.That(forOther, Is.EqualTo(forSelf), $"condition = {condition}");
+            }
+        }
+
+        /// <summary>
+        /// C1 と C2 は役割の扱いまで含めて完全に同一であること。
+        /// 色差を入れたことで C1 / C2 の同一性が壊れていないかを確かめる（§0.2）。
+        /// </summary>
+        [Test]
+        public void C1AndC2_StayIdenticalForBothRoles()
+        {
+            foreach (var role in new[] { TriangleRole.Self, TriangleRole.Other })
+            {
+                Assert.That(
+                    ConditionVisuals.For(Condition.C2, settings, role),
+                    Is.EqualTo(ConditionVisuals.For(Condition.C1, settings, role)),
+                    $"role = {role}");
             }
         }
 

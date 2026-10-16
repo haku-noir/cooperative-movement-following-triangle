@@ -43,6 +43,12 @@ namespace FollowingTriangle.Core
         [Tooltip("位相のずれ [rad]。刺激どうしを別物にするために使う。")]
         public float phaseOffsetRadians;
 
+        [Tooltip("この区間 ID では片手だけを動かす。空なら常に両手を動かす。例: segment_4")]
+        public string oneHandSegmentId;
+
+        [Tooltip("片手だけ動かす区間で、動かすのが右手か。false なら左手。")]
+        public bool oneHandIsRight;
+
         /// <summary>仕様書 §9 の暫定値に沿った既定パラメータ。</summary>
         public static SyntheticMotionParameters Default => new SyntheticMotionParameters
         {
@@ -57,6 +63,8 @@ namespace FollowingTriangle.Core
             handAmplitude = 0.18f,
             handFrequencyHz = 0.35f,
             phaseOffsetRadians = 0f,
+            oneHandSegmentId = "",
+            oneHandIsRight = true,
         };
 
         /// <summary>
@@ -94,6 +102,36 @@ namespace FollowingTriangle.Core
                 parameters.armSpan = 0.20f;
                 parameters.armForward = 0.35f;
                 parameters.handAmplitude = 0.12f;
+                return parameters;
+            }
+        }
+
+        /// <summary>
+        /// <see cref="NarrowHands"/> に片手だけ動かす区間を加えたもの。
+        ///
+        /// 区間 4 を「頭部は静止、右手だけ動かす」に差し替える。幾何は NarrowHands と同一。
+        ///
+        /// 区間 4 を選んだ理由：仕様書 §5.4 の区間 4 は区間 1 と同じ「複合」の繰り返しで、
+        /// 他の区間と違って固有の運動成分を持たない。ここを置き換えれば
+        ///   区間1 複合（両手）
+        ///   区間2 並進のみ
+        ///   区間3 手のみ（両手）
+        ///   区間4 手のみ（右手だけ）   ← 追加分
+        /// となり、**区間 3 と 4 の対比が「両手 対 片手」になる**。
+        /// 区間を増やすのではなくここを使うのは、区間数を変えると
+        /// 設定側の segmentCount と録画の長さが食い違い、再生スケジュールが
+        /// ずれるため（刺激と設定の区間長は一致させる必要がある）。
+        ///
+        /// **区間 4 が §5.4 の定義と違う運動になる。** この変種で取った記録は
+        /// 区間 4 を区間 1 と同じものとして扱えない。録画メタデータに変種が残る。
+        /// </summary>
+        public static SyntheticMotionParameters NarrowHandsOneHand
+        {
+            get
+            {
+                var parameters = NarrowHands;
+                parameters.oneHandSegmentId = "segment_4";
+                parameters.oneHandIsRight = true;
                 return parameters;
             }
         }
@@ -152,7 +190,8 @@ namespace FollowingTriangle.Core
         /// <param name="absoluteTimestamp">サンプルに書き込むタイムスタンプ [s]。</param>
         public BodyTriangleSample Sample(double elapsedSeconds, double absoluteTimestamp)
         {
-            ResolveMotionGates(elapsedSeconds, out bool headMoves, out bool handsMove, out float tau,
+            ResolveMotionGates(elapsedSeconds, out bool headMoves,
+                out bool leftHandMoves, out bool rightHandMoves, out float tau,
                 out float segmentDuration);
 
             float envelope = Envelope(tau, segmentDuration);
@@ -180,12 +219,15 @@ namespace FollowingTriangle.Core
 
             // 手は首頂点からの相対位置で決める。区間2 では相対位置が固定され、
             // 身体の並進にそのまま乗る（「手を静止させ身体だけ並進させる」）。
-            float handLift = handsMove
-                ? parameters.handAmplitude * Mathf.Cos(handPhase) * envelope
-                : 0f;
+            //
+            // 左右を別に判定する。片手だけ動かす区間では、動かさない側の
+            // 相対位置が固定され、身体の並進にだけ乗る。
+            float lift = parameters.handAmplitude * Mathf.Cos(handPhase) * envelope;
+            float leftLift = leftHandMoves ? lift : 0f;
+            float rightLift = rightHandMoves ? -lift : 0f;
 
-            var leftOffset = new Vector3(-parameters.armSpan, handLift, parameters.armForward);
-            var rightOffset = new Vector3(parameters.armSpan, -handLift, parameters.armForward);
+            var leftOffset = new Vector3(-parameters.armSpan, leftLift, parameters.armForward);
+            var rightOffset = new Vector3(parameters.armSpan, rightLift, parameters.armForward);
 
             return new BodyTriangleSample
             {
@@ -210,11 +252,13 @@ namespace FollowingTriangle.Core
         /// その時刻でどの部位が動くかを、仕様書 §5.4 の区間定義から決める。
         /// </summary>
         private void ResolveMotionGates(
-            double elapsedSeconds, out bool headMoves, out bool handsMove,
+            double elapsedSeconds, out bool headMoves,
+            out bool leftHandMoves, out bool rightHandMoves,
             out float segmentRelativeTime, out float segmentDuration)
         {
             headMoves = false;
-            handsMove = false;
+            leftHandMoves = false;
+            rightHandMoves = false;
             segmentRelativeTime = 0f;
             segmentDuration = 1f;
 
@@ -222,6 +266,16 @@ namespace FollowingTriangle.Core
 
             segmentRelativeTime = (float)elapsedSeconds - phase.StartSeconds;
             segmentDuration = phase.DurationSeconds;
+
+            // 片手だけ動かす区間。頭部は静止させ、指定した側の手だけ動かす。
+            // 区間 ID で指定するので、どの区間を片手にするかがデータ側から明示される。
+            if (!string.IsNullOrEmpty(parameters.oneHandSegmentId)
+                && phase.Id == parameters.oneHandSegmentId)
+            {
+                leftHandMoves = !parameters.oneHandIsRight;
+                rightHandMoves = parameters.oneHandIsRight;
+                return;
+            }
 
             switch (phase.Id)
             {
@@ -236,13 +290,15 @@ namespace FollowingTriangle.Core
 
                 case "segment_3":
                     // 手のみ：頭部を静止させ、手だけ動かす。
-                    handsMove = true;
+                    leftHandMoves = true;
+                    rightHandMoves = true;
                     break;
 
                 default:
                     // 導入・区間1・区間4 は複合。
                     headMoves = true;
-                    handsMove = true;
+                    leftHandMoves = true;
+                    rightHandMoves = true;
                     break;
             }
         }

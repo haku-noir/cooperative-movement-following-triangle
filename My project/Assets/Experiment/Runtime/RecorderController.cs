@@ -92,7 +92,9 @@ namespace FollowingTriangle.Runtime
             {
                 // 演者に見せる三角形は刺激ではないが、実験モードと同じ見え方にしておく。
                 // 記録時と実験時で頂点球の大きさが違うと、演者の振幅感覚がずれる。
-                performerTriangleView.Configure(ConditionVisuals.For(Condition.C3, settings));
+                // 記録モードで映すのは演者自身の三角形なので Self を使う。
+                performerTriangleView.Configure(
+                    ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self));
                 performerTriangleView.SetVisible(settings.ShowPerformerTriangle);
             }
 

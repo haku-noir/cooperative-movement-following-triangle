@@ -63,16 +63,24 @@ namespace FollowingTriangle.Core
         public static bool DrawsEdges(Condition condition) => condition == Condition.C3;
 
         /// <summary>自己三角形・相手三角形の双方に、区別なく適用される描画パラメータ。</summary>
-        public static TriangleVisualConfig For(Condition condition, ExperimentSettings settings)
+        public static TriangleVisualConfig For(
+            Condition condition, ExperimentSettings settings, TriangleRole role)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
+
+            // 色だけが役割に依存する。大きさ・線幅・辺の有無は自他で同一のまま
+            // （§4.3「自他非対称にしてはならない」は辺の有無についての要求）。
+            var color = settings.ColorFor(role);
 
             return new TriangleVisualConfig
             {
                 vertexSphereDiameter = settings.VertexSphereDiameter,
                 edgeLineWidth = settings.EdgeLineWidth,
-                vertexColor = settings.VertexColor,
-                edgeColor = settings.EdgeColor,
+
+                // 辺は頂点と同じ色にする。
+                vertexColor = color,
+                edgeColor = color,
+
                 drawEdges = DrawsEdges(condition),
             };
         }
@@ -89,16 +97,18 @@ namespace FollowingTriangle.Core
         /// キャリブレーションでは被験者が基準姿勢を取る必要があり、
         /// 自分の頂点が見えていたほうがよい。
         /// </summary>
-        public static TriangleVisualConfig ForSetup(ExperimentSettings settings)
+        public static TriangleVisualConfig ForSetup(ExperimentSettings settings, TriangleRole role)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
+
+            var color = settings.ColorFor(role);
 
             return new TriangleVisualConfig
             {
                 vertexSphereDiameter = settings.VertexSphereDiameter,
                 edgeLineWidth = settings.EdgeLineWidth,
-                vertexColor = settings.VertexColor,
-                edgeColor = settings.EdgeColor,
+                vertexColor = color,
+                edgeColor = color,
                 drawEdges = false,
             };
         }

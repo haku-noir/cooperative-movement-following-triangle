@@ -140,7 +140,7 @@ namespace FollowingTriangle.Runtime
             // ForSetup は辺を描かない。理由は ConditionVisuals 側のコメントを参照。
             if (selfTriangleView != null)
             {
-                selfTriangleView.Configure(ConditionVisuals.ForSetup(settings));
+                selfTriangleView.Configure(ConditionVisuals.ForSetup(settings, TriangleRole.Self));
             }
         }
 
@@ -386,11 +386,18 @@ namespace FollowingTriangle.Runtime
                 return;
             }
 
-            // 自己と相手に同一の描画設定を渡す。ConditionVisuals.For は自他の区別を
-            // 引数に取らないので、同じ条件からは必ず同じ値が出る（§4.2, §4.3）。
-            var visuals = ConditionVisuals.For(assignment.Condition, settings);
-            if (selfTriangleView != null) selfTriangleView.Configure(visuals);
-            stimulusPresenter.Configure(visuals);
+            // 自己と相手で違うのは色だけ。大きさ・線幅・辺の有無は同一条件から
+            // 同じ値が出る（§4.3「自他非対称にしてはならない」は辺の有無の要求）。
+            // 色差は §0.3 でスコープ外とされた実験2の要因であり、
+            // 設定で off にすれば §4.2 どおりの自他同色に戻る。
+            if (selfTriangleView != null)
+            {
+                selfTriangleView.Configure(
+                    ConditionVisuals.For(assignment.Condition, settings, TriangleRole.Self));
+            }
+
+            stimulusPresenter.Configure(
+                ConditionVisuals.For(assignment.Condition, settings, TriangleRole.Other));
             stimulusPresenter.SetVisible(false);
 
             phase = Phase.TrialInstruction;
@@ -548,6 +555,7 @@ namespace FollowingTriangle.Runtime
                     "/", Array.ConvertAll(settings.EnabledConditions, c => c.ToString())),
                 counterbalanceCycleLength = CounterbalanceDesign.CycleLength(
                     settings.EnabledConditions, StimulusCount),
+                distinguishSelfAndOtherByColor = settings.DistinguishSelfAndOtherByColor,
                 followsSpecCounterbalance = CounterbalanceDesign.IsFullSpecDesign(
                     settings.EnabledConditions, StimulusCount),
                 conditionId = assignment.Condition.ToString(),

@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: ExperimentSettings
   m_EditorClassIdentifier: FollowingTriangle.Core::FollowingTriangle.Core.ExperimentSettings
   neckOffsetD: 0.15
+  vertexInputSource: 1
   handVertexBone: 1
+  controllerVertexOffset: {x: 0, y: 0, z: 0}
   vertexSphereDiameter: 0.03
   edgeLineWidth: 0.01
   vertexColor: {r: 0.95, g: 0.95, b: 0.95, a: 1}
@@ -23,6 +25,21 @@ MonoBehaviour:
   leadInSeconds: 10
   segmentSeconds: 20
   segmentCount: 4
+  calibrationHoldSeconds: 3
+  segmentMarkerMode: 0
+  showPerformerTriangle: 1
+  showPerformerTrackingWarning: 1
+  prettyPrintRecordingJson: 1
+  recordingsDirectoryName: recordings
+  logsDirectoryName: logs
+  registrationMethod: 0
+  recomputeNeckVertexOnPlayback: 1
+  showOtherTriangleDuringBaseline: 0
+  showProgressToParticipant: 0
+  useC1: 1
+  useC2: 0
+  useC3: 1
+  syntheticStimulusVariant: 1
   experiment2:
     varyNeckOffset: 0
     fillTriangle: 0

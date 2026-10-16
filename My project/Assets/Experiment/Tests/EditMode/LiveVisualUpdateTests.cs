@@ -78,10 +78,36 @@ namespace FollowingTriangle.Tests
             AssertChangeIsDetected("中点の表示", () =>
                 SettingsEditing.SetPrivateBool(settings, "showMidpointsSelf", true));
 
+        /// <summary>
+        /// 中点三角形は C3 でのみ描かれるので、検出も C3 で確かめる。
+        /// C1 で見ると設定を変えても描画は変わらない（それが正しい）。
+        /// </summary>
         [Test]
-        public void MedialTriangleToggle_IsDetected() =>
-            AssertChangeIsDetected("中点三角形の表示", () =>
-                SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true));
+        public void MedialTriangleToggle_IsDetected()
+        {
+            var before = ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self);
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true);
+            var after = ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self);
+
+            Assert.That(after, Is.Not.EqualTo(before),
+                "中点三角形の表示 を変えても設定が同じだと判定されている。"
+                + "TriangleVisualConfig.Equals に項目が足りない。");
+        }
+
+        /// <summary>
+        /// C1 / C2 では中点三角形の設定を変えても描画は変わらない。
+        /// 変わってしまうと C1 に「三角形という枠組み」が入る（§0.2）。
+        /// </summary>
+        [TestCase(Condition.C1)]
+        [TestCase(Condition.C2)]
+        public void MedialTriangleToggle_ChangesNothingInC1AndC2(Condition condition)
+        {
+            var before = ConditionVisuals.For(condition, settings, TriangleRole.Self);
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true);
+
+            Assert.That(ConditionVisuals.For(condition, settings, TriangleRole.Self),
+                Is.EqualTo(before));
+        }
 
         [Test]
         public void MidpointSphereDiameter_IsDetected() =>

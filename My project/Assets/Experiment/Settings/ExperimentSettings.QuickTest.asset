@@ -20,7 +20,7 @@ MonoBehaviour:
   edgeLineWidth: 0.01
   showMidpointsSelf: 0
   showMidpointsOther: 0
-  showMedialTriangleSelf: 0
+  showMedialTriangleSelf: 1
   showMedialTriangleOther: 0
   medialLineStyle: 0
   midpointSphereDiameter: 0.02

@@ -115,10 +115,20 @@ namespace FollowingTriangle.Core
 
                 drawEdges = DrawsEdges(condition),
 
-                // 中点と中点三角形は**条件に依存しない**。役割ごとの設定をそのまま渡す。
-                // ここを条件で変えると C1 と C2 の同一性が壊れる（§0.2）。
+                // 中点の球は条件に依存しない。点であることは C1 / C2 の
+                // 「頂点のみ」と矛盾しないため。
                 drawMidpoints = settings.ShowMidpoints(role),
-                drawMedialTriangle = settings.ShowMedialTriangle(role),
+
+                // 中点三角形は**辺とまったく同じ条件規則に従う**。つまり C3 でのみ描く。
+                //
+                // 線で結んだ時点で「三角形」という枠組みを与えてしまうので、
+                // C1 / C2 では描いてはいけない。C1 は頂点のみで枠組みを与えないことが
+                // 条件の定義であり、C2 との差は教示だけでなければならない（§0.2）。
+                //
+                // DrawsEdges を経由させているので、条件が描画に影響する経路は
+                // 依然として DrawsEdges ただ一つ。C1 と C2 が同一になることは
+                // 設定値に関わらず構造として保たれる。
+                drawMedialTriangle = settings.ShowMedialTriangle(role) && DrawsEdges(condition),
                 midpointSphereDiameter = settings.MidpointSphereDiameter,
                 medialLineWidth = settings.MedialLineWidth,
                 medialLineStyle = settings.MedialLineStyle,

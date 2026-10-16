@@ -78,12 +78,12 @@ namespace FollowingTriangle.Core
 
         [SerializeField]
         [Tooltip("自分の中点三角形（上下反転・半分の大きさ）を描く。\n" +
-                 "**C1 / C2 で on にすると「頂点のみ」ではなくなり、\n" +
-                 "C1 が測ろうとしている『三角形という枠組みの有無』が崩れる（§0.2）。**")]
+                 "**C3 でのみ描かれる。** 辺と同じ扱い。線で結ぶと「三角形」という\n" +
+                 "枠組みを与えてしまうため、C1 / C2 では on にしても描かれない（§0.2）。")]
         private bool showMedialTriangleSelf = false;
 
         [SerializeField]
-        [Tooltip("相手の中点三角形を描く。")]
+        [Tooltip("相手の中点三角形を描く。**C3 でのみ描かれる。** 辺と同じ扱い。")]
         private bool showMedialTriangleOther = false;
 
         [SerializeField]

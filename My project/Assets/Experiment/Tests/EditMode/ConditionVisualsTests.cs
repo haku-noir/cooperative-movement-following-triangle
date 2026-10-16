@@ -172,8 +172,67 @@ namespace FollowingTriangle.Tests
                 var c2 = ConditionVisuals.For(Condition.C2, settings, role);
 
                 Assert.That(c2, Is.EqualTo(c1), $"role = {role}");
-                Assert.That(c1.drawMedialTriangle, Is.True, "設定が効いている");
+                Assert.That(c1.drawMidpoints, Is.True, "中点の設定は効いている");
+
+                // 中点三角形は C3 でのみ描く。設定を on にしても C1 / C2 では描かれない。
+                Assert.That(c1.drawMedialTriangle, Is.False, $"role = {role}");
             }
+        }
+
+        /// <summary>
+        /// 中点三角形は C3 でのみ描く。辺とまったく同じ条件規則に従う。
+        ///
+        /// 線で結んだ時点で「三角形」という枠組みを与えてしまう。C1 は頂点のみで
+        /// 枠組みを与えないことが条件の定義であり、C2 との差は教示だけでなければ
+        /// ならない（§0.2）。
+        /// </summary>
+        [TestCase(Condition.C1, false)]
+        [TestCase(Condition.C2, false)]
+        [TestCase(Condition.C3, true)]
+        public void MedialTriangle_IsDrawnOnlyInC3(Condition condition, bool expected)
+        {
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true);
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleOther", true);
+
+            foreach (var role in new[] { TriangleRole.Self, TriangleRole.Other })
+            {
+                Assert.That(
+                    ConditionVisuals.For(condition, settings, role).drawMedialTriangle,
+                    Is.EqualTo(expected), $"{condition} / {role}");
+            }
+        }
+
+        /// <summary>
+        /// 中点三角形は辺と同じ条件で出入りする。片方だけ出ることはない。
+        /// </summary>
+        [Test]
+        public void MedialTriangle_FollowsTheSameConditionRuleAsEdges()
+        {
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true);
+
+            foreach (Condition condition in System.Enum.GetValues(typeof(Condition)))
+            {
+                var visuals = ConditionVisuals.For(condition, settings, TriangleRole.Self);
+
+                Assert.That(visuals.drawMedialTriangle, Is.EqualTo(visuals.drawEdges),
+                    $"{condition}");
+            }
+        }
+
+        /// <summary>
+        /// 中点の球は条件に依存しない。点であることは「頂点のみ」と矛盾しないので、
+        /// C1 / C2 でも設定どおりに出る。
+        /// </summary>
+        [TestCase(Condition.C1)]
+        [TestCase(Condition.C2)]
+        [TestCase(Condition.C3)]
+        public void Midpoints_AreDrawnInEveryCondition(Condition condition)
+        {
+            SettingsEditing.SetPrivateBool(settings, "showMidpointsSelf", true);
+
+            Assert.That(
+                ConditionVisuals.For(condition, settings, TriangleRole.Self).drawMidpoints,
+                Is.True);
         }
 
         /// <summary>
@@ -196,7 +255,10 @@ namespace FollowingTriangle.Tests
             }
         }
 
-        /// <summary>自己と相手で別々に切り替えられること（依頼どおり）。</summary>
+        /// <summary>
+        /// 自己と相手で別々に切り替えられること（依頼どおり）。
+        /// 中点三角形は C3 でのみ描かれるので、C3 で確かめる。
+        /// </summary>
         [Test]
         public void MedialDisplay_IsIndependentPerRole()
         {
@@ -204,10 +266,10 @@ namespace FollowingTriangle.Tests
             SettingsEditing.SetPrivateBool(settings, "showMedialTriangleOther", false);
 
             Assert.That(
-                ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self).drawMedialTriangle,
+                ConditionVisuals.For(Condition.C3, settings, TriangleRole.Self).drawMedialTriangle,
                 Is.True);
             Assert.That(
-                ConditionVisuals.For(Condition.C1, settings, TriangleRole.Other).drawMedialTriangle,
+                ConditionVisuals.For(Condition.C3, settings, TriangleRole.Other).drawMedialTriangle,
                 Is.False);
         }
 

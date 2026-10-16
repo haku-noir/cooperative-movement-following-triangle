@@ -101,5 +101,67 @@ namespace FollowingTriangle.Tests
             Assert.That(
                 SceneBuildUtility.FindUnassignedReferences(yaml, new List<string>()), Is.Empty);
         }
+
+        // ------------------------------------------------------------------
+        // 意図して空にしたフィールドは誤検出しない
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// 使わない参照をわざと空にしている場面で誤検出しないこと。
+        ///
+        /// コントローラ運用（VertexInputSource.Controllers）では OVRHand と
+        /// OVRSkeleton を配置しないため、OvrVertexSource のその 4 つは空のまま
+        /// 保存される。これを配線漏れとして報告すると、正しく生成できているのに
+        /// エラーが出る（実際に Build Preview Scene でそうなった）。
+        ///
+        /// 対処は SetPrivateObjectField 側で、null を入れたフィールドを
+        /// 検査対象に登録しないこと。この検査が狙っているのは
+        /// 「代入したつもりが保存時だけ {fileID: 0} になる」事故であり、
+        /// 意図した空欄は別物。
+        /// </summary>
+        [Test]
+        public void DeliberatelyEmptyFields_AreNotReported_WhenNotRegistered()
+        {
+            const string yaml = @"MonoBehaviour:
+  m_EditorClassIdentifier: FollowingTriangle.Xr.OvrVertexSource
+  settings: {fileID: 11400000, guid: abc, type: 2}
+  centerEyeAnchor: {fileID: 123456}
+  leftHand: {fileID: 0}
+  leftHandSkeleton: {fileID: 0}
+  leftControllerAnchor: {fileID: 234567}
+";
+
+            // コントローラ運用で実際に配線したのはこの 3 つだけ。
+            // leftHand / leftHandSkeleton は登録されないので報告されない。
+            var wired = new List<string> { "settings", "centerEyeAnchor", "leftControllerAnchor" };
+
+            var offenders = SceneBuildUtility.FindUnassignedReferences(yaml, wired);
+
+            Assert.That(offenders, Is.Empty);
+        }
+
+        /// <summary>
+        /// 一方で、配線したつもりのフィールドが空なら従来どおり報告すること。
+        /// 誤検出を消すために検出能力まで落としてはいけない。
+        /// </summary>
+        [Test]
+        public void RegisteredFieldThatIsEmpty_IsStillReported()
+        {
+            const string yaml = @"MonoBehaviour:
+  m_EditorClassIdentifier: FollowingTriangle.Xr.OvrVertexSource
+  settings: {fileID: 0}
+  leftControllerAnchor: {fileID: 0}
+  leftHand: {fileID: 0}
+";
+
+            var wired = new List<string> { "settings", "leftControllerAnchor" };
+
+            var offenders = SceneBuildUtility.FindUnassignedReferences(yaml, wired);
+
+            Assert.That(offenders, Is.EquivalentTo(new[] { "settings", "leftControllerAnchor" }));
+            Assert.That(offenders, Does.Not.Contain("leftHand"),
+                "登録していないフィールドは見ない");
+        }
+
     }
 }

@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: ExperimentSettings.QuickTest
   m_EditorClassIdentifier: FollowingTriangle.Core::FollowingTriangle.Core.ExperimentSettings
   neckOffsetD: 0.15
+  vertexInputSource: 1
   handVertexBone: 1
+  controllerVertexOffset: {x: 0, y: 0, z: 0}
   vertexSphereDiameter: 0.03
   edgeLineWidth: 0.01
   vertexColor: {r: 0.95, g: 0.95, b: 0.95, a: 1}

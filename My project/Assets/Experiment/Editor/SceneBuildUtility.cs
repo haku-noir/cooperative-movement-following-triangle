@@ -199,7 +199,13 @@ namespace FollowingTriangle.Editor
             }
 
             // 保存後に検査するため、配線したフィールド名を覚えておく。
-            wiredFields.Add(fieldName);
+            //
+            // null を意図的に入れた場合は覚えない。この検査が狙っているのは
+            // 「何かを代入したつもりなのに保存時だけ {fileID: 0} になる」事故
+            // （NewScene をまたいだインスタンスの配線）であり、意図した空欄は別物。
+            // 覚えてしまうと、使わない参照をわざと空にしている場面
+            // （コントローラ運用時の OVRHand / OVRSkeleton など）で誤検出する。
+            if (value != null) wiredFields.Add(fieldName);
         }
 
         /// <summary>

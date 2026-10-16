@@ -125,9 +125,20 @@ namespace FollowingTriangle.Core
         public static StimulusTransform Solve(
             RegistrationMethod method, VerticalAlignment verticalAlignment,
             in Triangle referenceA, in Triangle baselineB,
+            PerformerCalibration calibrationA, PerformerCalibration calibrationB) =>
+            Solve(method, verticalAlignment, BodySizeNormalization.Apply,
+                referenceA, baselineB, calibrationA, calibrationB);
+
+        public static StimulusTransform Solve(
+            RegistrationMethod method, VerticalAlignment verticalAlignment,
+            BodySizeNormalization normalization,
+            in Triangle referenceA, in Triangle baselineB,
             PerformerCalibration calibrationA, PerformerCalibration calibrationB)
         {
-            float scale = CalibrationAccumulator.BodyScaleFactor(calibrationA, calibrationB);
+            // 体格正規化を切ると s = 1。A の三角形がそのままの大きさで提示される（§5.2 の無効化）。
+            float scale = normalization == BodySizeNormalization.None
+                ? 1f
+                : CalibrationAccumulator.BodyScaleFactor(calibrationA, calibrationB);
 
             // スケールの中心は基準フレームの A の首頂点（§5.2）。毎フレームの V0_A ではない。
             Vector3 pivot = referenceA.V0;

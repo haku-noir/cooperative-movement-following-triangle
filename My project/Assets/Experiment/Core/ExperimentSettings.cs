@@ -198,6 +198,15 @@ namespace FollowingTriangle.Core
         private RegistrationMethod registrationMethod = RegistrationMethod.ThreeVertexLeastSquares;
 
         [SerializeField]
+        [Tooltip("体格正規化 (§5.2) を適用するか。\n" +
+                 "None（既定）: スケールを掛けない。A の三角形がそのままの形・大きさで出る。\n" +
+                 "  **§5.2 を実質的に無効化する。** 腕の長さが違うと、被験者は自分の腕では\n" +
+                 "  届かない位置を目標にすることになり、体格が誤差に直接入り込む。\n" +
+                 "Apply: s = L_B / L_A 倍する（仕様書どおり）。\n" +
+                 "使用した設定は試行ログのヘッダに記録される。")]
+        private BodySizeNormalization bodySizeNormalization = BodySizeNormalization.None;
+
+        [SerializeField]
         [Tooltip("高さをどう合わせるか。どれも水平方向・ヨー・スケールには影響しない。\n" +
                  "VerticalShiftOnly（既定）: 鉛直方向はスケールせず、身長差ぶんだけ\n" +
                  "  そのまま平行移動する。首も両手も A の高さ関係を保ったまま上下に動く。\n" +
@@ -342,8 +351,14 @@ namespace FollowingTriangle.Core
         public string LogsDirectoryName => logsDirectoryName;
         public RegistrationMethod RegistrationMethod => registrationMethod;
 
-        /// <summary>高さの合わせ方。既定はキャリブレーションの眼高から決める。</summary>
+        /// <summary>高さの合わせ方。</summary>
         public VerticalAlignment VerticalAlignment => verticalAlignment;
+
+        /// <summary>
+        /// 体格正規化を適用するか。**既定は None で、仕様書 §5.2 を無効化している。**
+        /// 記録に残して後から判別できるようにする。
+        /// </summary>
+        public BodySizeNormalization BodySizeNormalization => bodySizeNormalization;
         public bool RecomputeNeckVertexOnPlayback => recomputeNeckVertexOnPlayback;
         public bool ShowOtherTriangleDuringBaseline => showOtherTriangleDuringBaseline;
         public bool ShowProgressToParticipant => showProgressToParticipant;

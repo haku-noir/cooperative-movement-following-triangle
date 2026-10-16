@@ -335,6 +335,141 @@ namespace FollowingTriangle.Tests
         }
 
         // ------------------------------------------------------------------
+        // スケールなし + 縦シフト（体格正規化を切る）
+        // ------------------------------------------------------------------
+
+        private static StimulusTransform SolveNoScale(
+            Triangle a, Triangle b, PerformerCalibration ca, PerformerCalibration cb) =>
+            Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                BodySizeNormalization.None, a, b, ca, cb);
+
+        [Test]
+        public void NoNormalization_LeavesTheScaleAtOne()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            Assert.That(SolveNoScale(a, b, calibrationA, calibrationB).scale,
+                Is.EqualTo(1f).Within(1e-6f));
+        }
+
+        /// <summary>
+        /// A の三角形がそのままの形・大きさで出ること。
+        /// 辺の長さが 3 本とも変わらない = 合同。
+        /// </summary>
+        [Test]
+        public void NoNormalization_PreservesTheTriangleExactly()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var transform = SolveNoScale(a, b, calibrationA, calibrationB);
+
+            var moved = new Triangle(
+                transform.Apply(a.V0), transform.Apply(a.V1), transform.Apply(a.V2));
+
+            Assert.That(Vector3.Distance(moved.V0, moved.V1),
+                Is.EqualTo(Vector3.Distance(a.V0, a.V1)).Within(1e-4f));
+            Assert.That(Vector3.Distance(moved.V1, moved.V2),
+                Is.EqualTo(Vector3.Distance(a.V1, a.V2)).Within(1e-4f));
+            Assert.That(Vector3.Distance(moved.V2, moved.V0),
+                Is.EqualTo(Vector3.Distance(a.V2, a.V0)).Within(1e-4f));
+        }
+
+        /// <summary>高さは身長差ぶんだけ動くこと。これが要求そのもの。</summary>
+        [Test]
+        public void NoNormalization_ShiftsByTheHeightDifference()
+        {
+            const float heightA = 1.80f;
+            const float heightB = 1.55f;
+
+            var (a, calibrationA) = Person(heightA, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(heightB, 0.26f, 0.40f, 0.03f);
+
+            var transform = SolveNoScale(a, b, calibrationA, calibrationB);
+
+            foreach (var v in new[] { a.V0, a.V1, a.V2 })
+            {
+                Assert.That(transform.Apply(v).y - v.y,
+                    Is.EqualTo(heightB - heightA).Within(1e-4f));
+            }
+        }
+
+        /// <summary>
+        /// スケールが 1 なので、鉛直方向をスケールするかどうかで結果が変わらないこと。
+        /// 2 つの設定が独立していることの確認。
+        /// </summary>
+        [Test]
+        public void WithoutNormalization_TheTwoNeckAlignmentsAgree()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var shift = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                BodySizeNormalization.None, a, b, calibrationA, calibrationB);
+            var neck = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                BodySizeNormalization.None, a, b, calibrationA, calibrationB);
+
+            foreach (var v in new[] { a.V0, a.V1, a.V2 })
+            {
+                Assert.That(shift.Apply(v).y, Is.EqualTo(neck.Apply(v).y).Within(1e-5f));
+            }
+        }
+
+        /// <summary>
+        /// 体格正規化を入れれば従来どおりスケールが掛かること。
+        /// 切り替えが効いていることの確認。
+        /// </summary>
+        [Test]
+        public void NormalizationCanStillBeApplied()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var applied = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                BodySizeNormalization.Apply, a, b, calibrationA, calibrationB);
+
+            Assert.That(applied.scale, Is.Not.EqualTo(1f).Within(0.01f));
+        }
+
+        [Test]
+        public void Settings_DefaultToNoNormalization()
+        {
+            var settings = SettingsEditing.CreateDefault();
+
+            try
+            {
+                Assert.That(settings.BodySizeNormalization,
+                    Is.EqualTo(BodySizeNormalization.None));
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings);
+            }
+        }
+
+        /// <summary>
+        /// 引数 6 つの古い呼び出しは、従来どおり体格正規化を適用すること。
+        /// 既存の呼び出し元の挙動を黙って変えない。
+        /// </summary>
+        [Test]
+        public void LegacyOverload_StillAppliesNormalization()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.40f, 0.03f);
+
+            var legacy = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.VerticalShiftOnly,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(legacy.scale, Is.Not.EqualTo(1f).Within(0.01f));
+        }
+
+        // ------------------------------------------------------------------
         // 退避の経路
         // ------------------------------------------------------------------
 

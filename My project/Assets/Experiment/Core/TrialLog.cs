@@ -156,6 +156,13 @@ namespace FollowingTriangle.Core
         /// </summary>
         public string verticalAlignment = "";
 
+        /// <summary>
+        /// 体格正規化を適用したか（Apply / None）。
+        /// **None の記録は仕様書 §5.2 を無効化している。** 刺激がそのままの大きさで
+        /// 提示されており、体格が誤差に直接入り込む。
+        /// </summary>
+        public string bodySizeNormalization = "";
+
         /// <summary>キャリブレーションで測った眼高 [m]。身長差を後処理で確認するため。</summary>
         public float eyeHeightA;
 

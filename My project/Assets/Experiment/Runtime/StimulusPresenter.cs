@@ -172,7 +172,10 @@ namespace FollowingTriangle.Runtime
 
             Transform = Registration.Solve(
                 settings.RegistrationMethod, settings.VerticalAlignment,
+                settings.BodySizeNormalization,
                 ReferenceA, BaselineB, calibrationA, profileB.calibration);
+
+            WarnIfBodySizesDifferWithoutNormalization(calibrationA, profileB.calibration);
 
             RegistrationResidualRms = Registration.ResidualRms(Transform, ReferenceA, BaselineB);
             IsRegistered = true;
@@ -245,5 +248,33 @@ namespace FollowingTriangle.Runtime
         {
             if (otherTriangleView != null) otherTriangleView.SetVisible(visible);
         }
+
+        /// <summary>
+        /// 体格正規化を切っているのに体格差が大きい場合に警告する。
+        ///
+        /// 腕の短い被験者は、腕の長い演者が作った三角形に物理的に届かない。
+        /// 「追従が下手」ではなく「届かない」ことが誤差として出てしまうので、
+        /// 黙って進めない。止めはしない。閾値はログを出すためだけのもので、
+        /// 解析上の判定には使わない（§6.3）。
+        /// </summary>
+        private void WarnIfBodySizesDifferWithoutNormalization(
+            PerformerCalibration calibrationA, PerformerCalibration calibrationB)
+        {
+            if (settings.BodySizeNormalization != BodySizeNormalization.None) return;
+            if (calibrationA == null || calibrationB == null) return;
+            if (calibrationA.characteristicLength <= 0f) return;
+
+            float ratio = calibrationB.characteristicLength / calibrationA.characteristicLength;
+
+            if (Mathf.Abs(ratio - 1f) < 0.10f) return;
+
+            Debug.LogWarning(
+                $"[{nameof(StimulusPresenter)}] 体格正規化を切った状態で体格差があります。\n" +
+                $"  L_A = {calibrationA.characteristicLength:F3} m, " +
+                $"L_B = {calibrationB.characteristicLength:F3} m (比 {ratio:F3})\n" +
+                "  A の三角形はそのままの大きさで出ます。被験者の腕では届かない位置が\n" +
+                "  目標になり、体格が誤差に直接入り込みます（仕様書 §5.2 の無効化）。");
+        }
+
     }
 }

@@ -443,9 +443,16 @@ def style(palette: dict) -> None:
 
 def save(fig, out_dir: str, name: str) -> None:
     path = os.path.join(out_dir, name)
-    fig.savefig(path, bbox_inches="tight")
-    plt.close(fig)
-    print(f"  図: {path}")
+    try:
+        fig.savefig(path, bbox_inches="tight")
+        print(f"  図: {path}")
+    except OSError as error:
+        # Windows では画像ビューアで開いたままだと書き込めない。
+        # 1 枚のために残り全部を落とさない。
+        print(f"  [保存できません] {path}: {error}")
+        print("    その図を開いているアプリを閉じてから、もう一度実行してください。")
+    finally:
+        plt.close(fig)
 
 
 def fig_error_by_segment(trials: list[Trial], palette: dict, out_dir: str) -> None:
@@ -604,6 +611,169 @@ def fig_registration_vs_error(trials: list[Trial], palette: dict, out_dir: str) 
     save(fig, out_dir, "fig3_registration_vs_error.png")
 
 
+VERTEX_COLUMNS = [
+    ("dist_V0", "V0 neck"),
+    ("dist_V1", "V1 left hand"),
+    ("dist_V2", "V2 right hand"),
+]
+
+
+def select_trial(trials: list[Trial], spec: str) -> Trial:
+    """試行を 1 本選ぶ。spec はファイル名の一部、または last。"""
+    if spec in ("last", "latest"):
+        return trials[-1]
+
+    matches = [t for t in trials if spec in t.name]
+    if len(matches) == 1:
+        return matches[0]
+
+    if not matches:
+        print(f"\n'{spec}' に一致する試行がありません。候補:")
+    else:
+        print(f"\n'{spec}' に {len(matches)} 本一致しました。1 本に絞ってください:")
+        trials = matches
+
+    for t in trials:
+        print(f"  {t.name}")
+    sys.exit(1)
+
+
+def fig_vertex_timeseries(trial: Trial, palette: dict, out_dir: str) -> str:
+    """1 試行の誤差を 3 頂点に分けて時間推移で見る。
+
+    3 本を重ねて描く。同じ時刻にどの頂点が誤差を担っているかを比べたいので、
+    上下に分けるより重ねたほうが読める。単位は m（正規化しない）。
+    3 頂点は同じ単位・同じスケールなので、そのまま比較できる。
+    """
+    fig, ax = plt.subplots(figsize=(9.0, 4.4))
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(True)
+
+    bounds = trial.segment_bounds()
+    for phase, start, end in bounds:
+        if phase in ("baseline", "lead_in"):
+            ax.axvspan(start, end, color=palette["grid"], alpha=0.55, linewidth=0)
+        else:
+            ax.axvline(start, color=palette["axis"], linewidth=0.8)
+            ax.annotate(phase.replace("segment_", "S"), (start, 1.0),
+                        xycoords=("data", "axes fraction"),
+                        textcoords="offset points", xytext=(4, -12),
+                        fontsize=8, color=palette["muted"])
+
+    for i, (column, label) in enumerate(VERTEX_COLUMNS):
+        times, vals = trial.series(column)
+        if not times:
+            continue
+        colour = palette["series"][i]
+        ax.plot(times, vals, linewidth=1.5, color=colour,
+                solid_capstyle="round", label=label)
+
+        # 系列が 3 本なので、凡例に加えて線の右端にも名前を置く。
+        ax.annotate(label.split(" ", 1)[0], (times[-1], vals[-1]),
+                    textcoords="offset points", xytext=(6, -3),
+                    fontsize=8, color=colour)
+
+    ax.set_xlabel("Time in trial (s)")
+    ax.set_ylabel("Vertex error (m)")
+    ax.set_title(f"Per-vertex error over time - {trial.participant} trial {trial.trial_index}  "
+                 f"{trial.condition}  stim={trial.stimulus}")
+    # 凡例は軸の下に置く。左上だと区間ラベル（S1..S4）と重なる。
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=3)
+    ax.margins(x=0.04)
+    fig.text(0.0, -0.17,
+             "Absolute metres, so the three vertices are comparable. "
+             "Shaded = not analysed. No threshold applied.",
+             fontsize=8, color=palette["muted"])
+
+    name = f"fig5_{trial.name}_vertices.png"
+    save(fig, out_dir, name)
+    return name
+
+
+def trial_statistics(trial: Trial) -> list[dict]:
+    """1 試行の頂点ごと・区間ごとの平均と分散。
+
+    分散は母分散（その試行そのものの散らばり）。標本分散ではない。
+    標準偏差も併記する。単位が m のままで読めるため。
+    """
+    rows = []
+    scopes = [("whole_logged", None), ("analysed_segments", "ALL")] + \
+             [(s, s) for s in SEGMENTS]
+
+    for scope_name, segment in scopes:
+        for column, label in VERTEX_COLUMNS + [("dist_sum", "sum of 3"),
+                                               ("dist_sum_norm", "sum / L")]:
+            if segment is None:
+                # 記録された全期間（導入区間を含む）。
+                _, vals = trial.series(column)
+            elif segment == "ALL":
+                vals = trial.values(column)
+            else:
+                vals = trial.values(column, segment)
+
+            if not vals:
+                continue
+
+            rows.append({
+                "scope": scope_name,
+                "metric": label,
+                "column": column,
+                "frames": len(vals),
+                "mean": st.mean(vals),
+                "variance": st.pvariance(vals),
+                "sd": st.pstdev(vals),
+                "min": min(vals),
+                "max": max(vals),
+            })
+
+    return rows
+
+
+def print_trial_statistics(trial: Trial, rows: list[dict]) -> None:
+    print()
+    print(f"=== 試行の統計: {trial.name} ===")
+    print(f"  被験者 {trial.participant} / 試行 {trial.trial_index} / 条件 {trial.condition} "
+          f"/ 刺激 {trial.stimulus}")
+    print(f"  Registration 残差 {trial.number('registration_residual_rms_m'):.4f} m / "
+          f"体格 L {trial.number('characteristic_length_B_m'):.4f} m")
+    print()
+    print("  範囲                 指標          フレーム    平均       分散        標準偏差    最小      最大")
+    print("  " + "-" * 94)
+
+    labels = {
+        "whole_logged": "全期間(記録全体)",
+        "analysed_segments": "解析区間のみ",
+        "segment_1": "  区間1 複合",
+        "segment_2": "  区間2 並進",
+        "segment_3": "  区間3 手",
+        "segment_4": "  区間4 複合",
+    }
+
+    last_scope = None
+    for r in rows:
+        scope = labels.get(r["scope"], r["scope"])
+        shown = scope if r["scope"] != last_scope else ""
+        last_scope = r["scope"]
+        print(f"  {shown:20s} {r['metric']:13s} {r['frames']:6d}  "
+              f"{r['mean']:9.5f}  {r['variance']:10.6f}  {r['sd']:9.5f}  "
+              f"{r['min']:8.5f}  {r['max']:8.5f}")
+
+    print()
+    print("  分散は母分散（その試行そのものの散らばり）。標本分散ではない。")
+    print("  dist_V* と dist_sum は m、sum / L は体格で割った無次元量。")
+
+
+def write_trial_statistics(trial: Trial, rows: list[dict], out_dir: str) -> None:
+    path = os.path.join(out_dir, f"trial_{trial.name}_stats.csv")
+    with io.open(path, "w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[
+            "scope", "metric", "column", "frames", "mean", "variance", "sd", "min", "max"])
+        writer.writeheader()
+        for r in rows:
+            writer.writerow(r)
+    print(f"  表: {path}")
+
+
 def fig_error_by_vertex(trials: list[Trial], palette: dict, out_dir: str) -> None:
     """頂点ごとの誤差。首と手のどちらが誤差を支配しているかを見る。"""
     conditions = sorted({t.condition for t in trials})
@@ -659,6 +829,9 @@ def main() -> None:
     parser.add_argument("--dark", action="store_true", help="暗い背景の図を出す")
     parser.add_argument("--timeseries", default="last",
                         help="時間推移の図に載せる試行: last（直近セッション, 既定）/ all / 本数")
+    parser.add_argument("--trial", default="last",
+                        help="3 頂点別の図と統計を出す試行。ファイル名の一部、または last。"
+                             "list を渡すと試行の一覧だけ出す")
     args = parser.parse_args()
 
     print(f"読み込み: {args.logs}")
@@ -679,13 +852,27 @@ def main() -> None:
     else:
         shown = latest_session(trials)
 
+    if args.trial == "list":
+        print()
+        print("=== 試行の一覧（--trial にファイル名の一部を渡す）===")
+        for t in trials:
+            print(f"  {t.name}")
+        return
+
     write_tables(trials, args.out)
     fig_error_by_segment(trials, palette, args.out)
     fig_timeseries(shown, palette, args.out)
     fig_registration_vs_error(trials, palette, args.out)
     fig_error_by_vertex(trials, palette, args.out)
 
+    # 指定した 1 試行を頂点ごとに詳しく見る。
+    target = select_trial(trials, args.trial)
+    fig_vertex_timeseries(target, palette, args.out)
+    stats = trial_statistics(target)
+    write_trial_statistics(target, stats, args.out)
+
     print_report(trials)
+    print_trial_statistics(target, stats)
 
 
 if __name__ == "__main__":

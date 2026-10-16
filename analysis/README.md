@@ -8,6 +8,8 @@ python analysis/analyze_trials.py                      # 動作テストのロ�
 python analysis/analyze_trials.py --logs <dir>         # 保存先を指定
 python analysis/analyze_trials.py --timeseries all     # 全試行の時間推移
 python analysis/analyze_trials.py --dark               # 暗い背景の図
+python analysis/analyze_trials.py --trial list         # 試行の一覧を見る
+python analysis/analyze_trials.py --trial 181628       # その試行を頂点ごとに詳しく
 ```
 
 出力は `analysis/out/` に入ります。
@@ -31,8 +33,32 @@ python analysis/analyze_trials.py --dark               # 暗い背景の図
 | `fig2_error_timeseries.png` | 誤差の時間推移（既定は直近セッション） |
 | `fig3_registration_vs_error.png` | Registration 残差と誤差の関係 |
 | `fig4_error_by_vertex.png` | 頂点ごとの誤差（首 / 左手 / 右手） |
+| `fig5_<試行名>_vertices.png` | **指定した試行の、頂点ごとの誤差の時間推移** |
+| `trial_<試行名>_stats.csv` | **指定した試行の平均・分散・標準偏差** |
 
 図と同じ数字が必ず表にも出ます。図だけが読める形にはしていません。
+
+## 試行を 1 本選んで詳しく見る
+
+`--trial` にファイル名の一部を渡します（`--trial list` で一覧）。
+
+**`fig5`** は 3 頂点（首 V0 / 左手 V1 / 右手 V2）の誤差を重ねて描きます。
+同じ時刻にどの頂点が誤差を担っているかを比べたいので、上下に分けず重ねています。
+単位は m（正規化しない）。3 頂点は同じ単位・同じスケールなので直接比較できます。
+
+**統計**は範囲ごとに平均・分散・標準偏差・最小・最大を出します。
+
+| 範囲 | 意味 |
+|---|---|
+| `whole_logged` | 記録された全期間（導入区間を含む） |
+| `analysed_segments` | 区間 1〜4 のみ（導入を除く） |
+| `segment_1`〜`segment_4` | 区間ごと |
+
+指標は `dist_V0` / `dist_V1` / `dist_V2`（各頂点, m）、`dist_sum`（3 頂点の合計, m）、
+`dist_sum_norm`（合計 ÷ 体格 L, 無次元）です。
+
+**分散は母分散**（その試行そのものの散らばり）で、標本分散ではありません。
+標準偏差も併記しています。単位が m のままで読めるためです。
 
 ## 交絡の自動検出
 

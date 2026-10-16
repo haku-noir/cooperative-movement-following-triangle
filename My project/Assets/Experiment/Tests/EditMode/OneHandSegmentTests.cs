@@ -35,22 +35,60 @@ namespace FollowingTriangle.Tests
         private SyntheticMotion Motion(SyntheticStimulusVariant variant) =>
             new SyntheticMotion(variant.Parameters(), schedule);
 
-        /// <summary>その区間の途中の時刻。端は包絡線で振幅が 0 になるので中央を取る。</summary>
-        private float MidpointOf(string segmentId)
+        private (float start, float duration) SegmentSpan(string segmentId)
         {
             foreach (var phase in schedule.Phases)
             {
-                if (phase.Id == segmentId) return phase.StartSeconds + phase.DurationSeconds * 0.5f;
+                if (phase.Id == segmentId) return (phase.StartSeconds, phase.DurationSeconds);
             }
 
             Assert.Fail($"区間 {segmentId} が見つかりません");
-            return 0f;
+            return (0f, 0f);
         }
 
-        /// <summary>首頂点から見た手の上下方向の変位。静止していれば 0。</summary>
-        private static (float left, float right) HandLift(in BodyTriangleSample sample)
+        /// <summary>
+        /// 区間中の手の上下変位の最大値（首頂点から見た相対位置）。静止していれば 0。
+        ///
+        /// 1 点だけ見てはいけない。正弦波なのでその時刻にたまたま 0 を通ることがある。
+        /// 実際、手の周波数を半分にしたら区間の中央でちょうど cos が 0 になり、
+        /// 「動いていない」と誤判定した。
+        /// </summary>
+        private (float left, float right) MaxAbsHandLift(
+            SyntheticStimulusVariant variant, string segmentId)
         {
-            return (sample.v1.y - sample.v0.y, sample.v2.y - sample.v0.y);
+            var motion = Motion(variant);
+            var (start, duration) = SegmentSpan(segmentId);
+
+            const float step = 1f / SampleRateHz;
+            float left = 0f, right = 0f;
+
+            // 端は包絡線で振幅が落ちるので中央寄りだけを見る。
+            for (float t = start + duration * 0.2f; t <= start + duration * 0.8f; t += step)
+            {
+                var sample = motion.Sample(t, t);
+
+                left = Mathf.Max(left, Mathf.Abs(sample.v1.y - sample.v0.y));
+                right = Mathf.Max(right, Mathf.Abs(sample.v2.y - sample.v0.y));
+            }
+
+            return (left, right);
+        }
+
+        /// <summary>区間中の首頂点の左右方向の移動量の最大値。頭部が静止していれば 0。</summary>
+        private float MaxAbsNeckShift(SyntheticStimulusVariant variant, string segmentId)
+        {
+            var motion = Motion(variant);
+            var (start, duration) = SegmentSpan(segmentId);
+
+            const float step = 1f / SampleRateHz;
+            float peak = 0f;
+
+            for (float t = start + duration * 0.2f; t <= start + duration * 0.8f; t += step)
+            {
+                peak = Mathf.Max(peak, Mathf.Abs(motion.Sample(t, t).v0.x - motion.RestNeck.x));
+            }
+
+            return peak;
         }
 
         // ------------------------------------------------------------------
@@ -60,27 +98,19 @@ namespace FollowingTriangle.Tests
         [Test]
         public void OneHandVariant_MovesOnlyTheRightHandInSegment4()
         {
-            var motion = Motion(SyntheticStimulusVariant.NarrowHandsOneHand);
-            float t = MidpointOf("segment_4");
-
-            var sample = motion.Sample(t, t);
-            var (left, right) = HandLift(sample);
+            var (left, right) = MaxAbsHandLift(
+                SyntheticStimulusVariant.NarrowHandsOneHand, "segment_4");
 
             Assert.That(left, Is.EqualTo(0f).Within(1e-5f), "左手は動かない");
-            Assert.That(Mathf.Abs(right), Is.GreaterThan(0.01f), "右手は動く");
+            Assert.That(right, Is.GreaterThan(0.01f), "右手は動く");
         }
 
         [Test]
         public void OneHandVariant_KeepsTheHeadStillInSegment4()
         {
-            var motion = Motion(SyntheticStimulusVariant.NarrowHandsOneHand);
-            float t = MidpointOf("segment_4");
-
-            var sample = motion.Sample(t, t);
-
-            // 頭部が静止していれば、首頂点は安静位置と一致する。
-            Assert.That(sample.v0.x, Is.EqualTo(motion.RestNeck.x).Within(1e-5f));
-            Assert.That(sample.headRotation, Is.EqualTo(Quaternion.identity));
+            Assert.That(
+                MaxAbsNeckShift(SyntheticStimulusVariant.NarrowHandsOneHand, "segment_4"),
+                Is.EqualTo(0f).Within(1e-5f));
         }
 
         /// <summary>
@@ -91,13 +121,10 @@ namespace FollowingTriangle.Tests
         [TestCase(SyntheticStimulusVariant.NarrowHands)]
         public void OtherVariants_StillMoveBothHandsInSegment4(SyntheticStimulusVariant variant)
         {
-            var motion = Motion(variant);
-            float t = MidpointOf("segment_4");
+            var (left, right) = MaxAbsHandLift(variant, "segment_4");
 
-            var (left, right) = HandLift(motion.Sample(t, t));
-
-            Assert.That(Mathf.Abs(left), Is.GreaterThan(0.01f), "左手も動く");
-            Assert.That(Mathf.Abs(right), Is.GreaterThan(0.01f), "右手も動く");
+            Assert.That(left, Is.GreaterThan(0.01f), "左手も動く");
+            Assert.That(right, Is.GreaterThan(0.01f), "右手も動く");
         }
 
         // ------------------------------------------------------------------
@@ -111,23 +138,19 @@ namespace FollowingTriangle.Tests
         [Test]
         public void OneHandVariant_StillMovesBothHandsInSegment3()
         {
-            var motion = Motion(SyntheticStimulusVariant.NarrowHandsOneHand);
-            float t = MidpointOf("segment_3");
+            var (left, right) = MaxAbsHandLift(
+                SyntheticStimulusVariant.NarrowHandsOneHand, "segment_3");
 
-            var (left, right) = HandLift(motion.Sample(t, t));
-
-            Assert.That(Mathf.Abs(left), Is.GreaterThan(0.01f));
-            Assert.That(Mathf.Abs(right), Is.GreaterThan(0.01f));
+            Assert.That(left, Is.GreaterThan(0.01f));
+            Assert.That(right, Is.GreaterThan(0.01f));
         }
 
         [Test]
         public void OneHandVariant_StillKeepsHandsStillInSegment2()
         {
             // 区間 2 は並進のみ。手は身体に対して静止している。
-            var motion = Motion(SyntheticStimulusVariant.NarrowHandsOneHand);
-            float t = MidpointOf("segment_2");
-
-            var (left, right) = HandLift(motion.Sample(t, t));
+            var (left, right) = MaxAbsHandLift(
+                SyntheticStimulusVariant.NarrowHandsOneHand, "segment_2");
 
             Assert.That(left, Is.EqualTo(0f).Within(1e-5f));
             Assert.That(right, Is.EqualTo(0f).Within(1e-5f));
@@ -137,15 +160,13 @@ namespace FollowingTriangle.Tests
         public void OneHandVariant_StillHoldsStillDuringBaseline()
         {
             // 基準姿勢が動くと Registration の基準が汚染される（§5.3-1）。
-            var motion = Motion(SyntheticStimulusVariant.NarrowHandsOneHand);
-            float t = MidpointOf(RecordingSchedule.BaselinePhaseId);
-
-            var sample = motion.Sample(t, t);
-            var (left, right) = HandLift(sample);
+            var variant = SyntheticStimulusVariant.NarrowHandsOneHand;
+            var (left, right) = MaxAbsHandLift(variant, RecordingSchedule.BaselinePhaseId);
 
             Assert.That(left, Is.EqualTo(0f).Within(1e-5f));
             Assert.That(right, Is.EqualTo(0f).Within(1e-5f));
-            Assert.That(sample.v0.x, Is.EqualTo(motion.RestNeck.x).Within(1e-5f));
+            Assert.That(MaxAbsNeckShift(variant, RecordingSchedule.BaselinePhaseId),
+                Is.EqualTo(0f).Within(1e-5f));
         }
 
         // ------------------------------------------------------------------
@@ -185,6 +206,148 @@ namespace FollowingTriangle.Tests
         {
             Assert.That(SyntheticStimulusVariant.NarrowHandsOneHand.IdsFor("qt"),
                 Is.EqualTo(new[] { "qtnh1", "qtnh2", "qtnh3" }));
+        }
+
+        // ------------------------------------------------------------------
+        // 手の速度
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// 手の最大速度を、生成パラメータから直接測る。
+        ///
+        /// プリセットの handFrequencyHz を比べても意味がない。
+        /// SyntheticRecordingGenerator が刺激ごとに周波数をずらして上書きするため、
+        /// 生成された録画の速度はプリセットの値とは違う。
+        /// 速度は handFrequencyScale でのみ変わる。
+        /// </summary>
+        private float PeakHandSpeed(SyntheticStimulusVariant variant, int stimulusIndex)
+        {
+            var parameters = variant.Parameters();
+
+            // 生成側が刺激ごとに周波数を上書きする。倍率はこの値に対して
+            // SyntheticMotion が掛けるので、実際の速度は motion 側から取る。
+            parameters.handFrequencyHz = 0.35f - 0.04f * stimulusIndex;
+
+            var motion = new SyntheticMotion(parameters, schedule);
+
+            // 正弦波の最大速度は 2*pi*f*A。
+            return 2f * Mathf.PI * motion.EffectiveHandFrequencyHz * parameters.handAmplitude;
+        }
+
+        /// <summary>
+        /// 手が速すぎるという報告により、この変種だけ速度を半分にした。
+        /// 刺激 3 本すべてに同じ倍率がかかること。
+        /// </summary>
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void OneHandVariant_MovesTheHandsAtHalfSpeed(int stimulusIndex)
+        {
+            float narrow = PeakHandSpeed(SyntheticStimulusVariant.NarrowHands, stimulusIndex);
+            float oneHand = PeakHandSpeed(
+                SyntheticStimulusVariant.NarrowHandsOneHand, stimulusIndex);
+
+            Assert.That(oneHand, Is.EqualTo(narrow * 0.5f).Within(1e-5f),
+                $"刺激 {stimulusIndex + 1} 本目");
+        }
+
+        /// <summary>
+        /// 速度だけを落とし、可動範囲は変えていないこと。
+        /// 振幅まで縮めると課題の難易度が別の意味で変わる。
+        /// </summary>
+        [Test]
+        public void OneHandVariant_KeepsTheHandAmplitude()
+        {
+            Assert.That(
+                SyntheticStimulusVariant.NarrowHandsOneHand.Parameters().handAmplitude,
+                Is.EqualTo(SyntheticStimulusVariant.NarrowHands.Parameters().handAmplitude)
+                    .Within(1e-6f));
+        }
+
+        /// <summary>
+        /// 頭部の運動は遅くしていないこと。報告は手についてのものだった。
+        /// </summary>
+        [Test]
+        public void OneHandVariant_DoesNotSlowTheHeadMotion()
+        {
+            var narrow = SyntheticStimulusVariant.NarrowHands.Parameters();
+            var oneHand = SyntheticStimulusVariant.NarrowHandsOneHand.Parameters();
+
+            Assert.That(oneHand.headTranslationAmplitude,
+                Is.EqualTo(narrow.headTranslationAmplitude).Within(1e-6f));
+            Assert.That(oneHand.headYawAmplitudeDegrees,
+                Is.EqualTo(narrow.headYawAmplitudeDegrees).Within(1e-6f));
+        }
+
+        /// <summary>
+        /// 倍率が 0 のまま使われても手が止まらないこと。
+        ///
+        /// SyntheticMotionParameters はシリアライズされるので、この項目を追加する前に
+        /// 保存されたアセットでは 0 が入る。そのまま掛けると手が完全に止まり、
+        /// 「なぜか手が動かない」という原因の分かりにくい不具合になる。
+        /// </summary>
+        [TestCase(0f)]
+        [TestCase(-1f)]
+        public void NonPositiveScale_IsTreatedAsNoScaling(float scale)
+        {
+            var parameters = SyntheticMotionParameters.NarrowHands;
+            parameters.handFrequencyScale = scale;
+
+            var motion = new SyntheticMotion(parameters, schedule);
+
+            Assert.That(motion.EffectiveHandFrequencyHz,
+                Is.EqualTo(parameters.handFrequencyHz).Within(1e-6f));
+        }
+
+        /// <summary>
+        /// 生成された録画のフレーム列から実測した手の速度でも半分になっていること。
+        /// 式の確認ではなく、実際に出てくるデータで確かめる。
+        /// </summary>
+        [Test]
+        public void GeneratedRecording_ShowsTheHalvedHandSpeed()
+        {
+            float narrow = MeasurePeakHandSpeedInSegment3(SyntheticStimulusVariant.NarrowHands);
+            float oneHand = MeasurePeakHandSpeedInSegment3(
+                SyntheticStimulusVariant.NarrowHandsOneHand);
+
+            Assert.That(oneHand, Is.GreaterThan(0f), "手は動いている");
+            Assert.That(oneHand / narrow, Is.EqualTo(0.5f).Within(0.05f),
+                $"実測した速度比（{oneHand:F4} / {narrow:F4} m/s）");
+        }
+
+        /// <summary>区間 3（両手が動く）で、右手の最大速度をフレーム差分から測る。</summary>
+        private float MeasurePeakHandSpeedInSegment3(SyntheticStimulusVariant variant)
+        {
+            var motion = Motion(variant);
+            float start = 0f, duration = 0f;
+
+            foreach (var phase in schedule.Phases)
+            {
+                if (phase.Id != "segment_3") continue;
+                start = phase.StartSeconds;
+                duration = phase.DurationSeconds;
+            }
+
+            const float step = 1f / SampleRateHz;
+            float peak = 0f;
+            Vector3 previous = Vector3.zero;
+            bool hasPrevious = false;
+
+            // 端は包絡線で振幅が落ちるので、中央寄りだけを見る。
+            for (float t = start + duration * 0.25f; t <= start + duration * 0.75f; t += step)
+            {
+                var sample = motion.Sample(t, t);
+
+                // 首頂点からの相対位置で見る。身体の並進を速度に混ぜない。
+                Vector3 hand = sample.v2 - sample.v0;
+
+                if (hasPrevious) peak = Mathf.Max(peak, (hand - previous).magnitude / step);
+
+                previous = hand;
+                hasPrevious = true;
+            }
+
+            return peak;
         }
 
         /// <summary>

@@ -112,21 +112,37 @@ namespace FollowingTriangle.Tests
         }
 
         /// <summary>
-        /// 変種を変えても体格以外の運動条件は同じであること。
-        /// 周波数が変わると難易度が変わり、見え方の比較にならない。
+        /// 変種を変えても体格以外は同じであること。
+        ///
+        /// 注意：handFrequencyHz と headTranslationFrequencyHz は
+        /// SyntheticRecordingGenerator が刺激ごとにずらして**上書きする**ので、
+        /// プリセットの値を比べても生成される録画の速度は分からない。
+        /// 速度は handFrequencyScale で変え、実際の検証は
+        /// <see cref="OneHandSegmentTests"/> が生成後の録画で行う。
         /// </summary>
         [Test]
-        public void NarrowHands_KeepsTheMotionFrequenciesUnchanged()
+        public void NarrowHands_KeepsTheAmplitudesAndBodyUnchanged()
         {
             var wide = SyntheticMotionParameters.Default;
             var narrow = SyntheticMotionParameters.NarrowHands;
 
-            Assert.That(narrow.headTranslationFrequencyHz,
-                Is.EqualTo(wide.headTranslationFrequencyHz).Within(1e-6f));
-            Assert.That(narrow.handFrequencyHz, Is.EqualTo(wide.handFrequencyHz).Within(1e-6f));
             Assert.That(narrow.headTranslationAmplitude,
                 Is.EqualTo(wide.headTranslationAmplitude).Within(1e-6f));
             Assert.That(narrow.eyeHeight, Is.EqualTo(wide.eyeHeight).Within(1e-6f));
+            Assert.That(narrow.neckOffsetD, Is.EqualTo(wide.neckOffsetD).Within(1e-6f));
+        }
+
+        [Test]
+        public void HandFrequencyScale_IsNeutralExceptForTheOneHandVariant()
+        {
+            Assert.That(SyntheticMotionParameters.Default.handFrequencyScale,
+                Is.EqualTo(1f).Within(1e-6f));
+            Assert.That(SyntheticMotionParameters.NarrowHands.handFrequencyScale,
+                Is.EqualTo(1f).Within(1e-6f));
+
+            // 手が速すぎるという報告により半分にした。
+            Assert.That(SyntheticMotionParameters.NarrowHandsOneHand.handFrequencyScale,
+                Is.EqualTo(0.5f).Within(1e-6f));
         }
 
         // ------------------------------------------------------------------

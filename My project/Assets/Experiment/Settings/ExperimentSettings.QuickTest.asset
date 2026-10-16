@@ -18,8 +18,9 @@ MonoBehaviour:
   controllerVertexOffset: {x: 0, y: 0, z: 0}
   vertexSphereDiameter: 0.03
   edgeLineWidth: 0.01
-  vertexColor: {r: 0.95, g: 0.95, b: 0.95, a: 1}
-  edgeColor: {r: 0.95, g: 0.95, b: 0.95, a: 1}
+  distinguishSelfAndOtherByColor: 1
+  selfColor: {r: 0, g: 0, b: 0, a: 1}
+  otherColor: {r: 0.95, g: 0.95, b: 0.95, a: 1}
   targetDisplayFrequencyHz: 90
   baselineHoldSeconds: 2
   leadInSeconds: 2
@@ -43,6 +44,5 @@ MonoBehaviour:
   experiment2:
     varyNeckOffset: 0
     fillTriangle: 0
-    distinguishSelfAndOtherByColor: 0
     bidirectionalRealtime: 0
     usePassthrough: 0

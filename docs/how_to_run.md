@@ -1,6 +1,6 @@
 # 実行方法（入口）
 
-最終更新：2026-10-27
+最終更新：2026-10-30
 
 目的で選んでください。
 
@@ -113,6 +113,37 @@ B（Link）では以下の 2 項目が NG のままでも動きます。C（APK�
 
 ---
 
+## 自分の運動を録って刺激にする
+
+合成刺激は既知の正弦波で、人の運動とは質が違います。自分で一度動いて録れば、
+実際の運動で見え方を確認できます。**本番の刺激（take1-3）も同じ手順で撮影します。**
+
+`Build Preview Scene` は 2 つのシーンを作ります。
+
+| シーン | 用途 |
+|---|---|
+| `ExperimentDevicePreview.unity` | 追従課題 |
+| `RecorderDevicePreview.unity` | **自分の運動を 16 秒で録る** |
+
+### 手順
+
+1. `RecorderDevicePreview.unity` を開いて Play
+2. `Recorder Controller` の `Recording Id` を決める（例 `self1`）
+3. 基準姿勢 → 確定キーで録画開始 → 区間の切れ目でトリガー
+4. `ExperimentDevicePreview.unity` の `Stimulus Catalog` を変える
+   * `Stimulus Id Source` を **`Explicit`**
+   * `Stimulus Ids` に `self1` を入れる（3 本撮れば 3 つ並べる）
+5. Play すると自分の運動が相手三角形として再生されます
+
+> **演者と被験者が同じ人の録画を本番データに使ってはいけません。**
+> 自分の運動を自分で追従すると、運動パターンを知っている分だけ追従が容易になります。
+> 見え方の確認用です。
+
+本番用は `RecorderDevice.unity`（93 秒・`recordings/` に保存）を使い、
+`Recording Id` を `take1` / `take2` / `take3` にします。
+
+---
+
 ## 見え方だけ確認したいとき（3 条件を 1 分で見る）
 
 本番は 1 試行 93 秒 × 3 で約 5 分かかり、順序も割付（§5.5）で固定されるため
@@ -163,7 +194,17 @@ Following Triangle > Device (Quest) > Build Preview Scene を実行すると生�
 | `NarrowHands` | 0.40 m | 約 55 度 | 複合（両手） | `qtn1` / `qtn2` / `qtn3` |
 | `NarrowHandsOneHand` | 0.40 m | 約 55 度 | **手のみ（右手だけ）** | `qtnh1` / `qtnh2` / `qtnh3` |
 
-`NarrowHandsOneHand` は区間 3 と 4 の対比が「両手 対 片手」になります。
+`NarrowHandsOneHand` は区間 3 と 4 の対比が「両手 対 片手」になり、
+さらに **手の速度が他の変種の半分**です（手が速すぎるという報告への対応）。
+
+| | 1 本目 | 2 本目 | 3 本目 |
+|---|---|---|---|
+| `Default` / `NarrowHands` | 0.35 Hz | 0.31 Hz | 0.27 Hz |
+| `NarrowHandsOneHand` | **0.175 Hz** | **0.155 Hz** | **0.135 Hz** |
+
+振幅は変えていないので可動範囲は同じで、速度だけ落ちます
+（正弦波の最大速度は 2πfA なので周波数半分で速度半分）。頭部の運動は変えていません。
+**§9 の暫定値であり、パイロットで確定する対象です。**
 
 | 区間 | 運動 |
 |---|---|

@@ -36,6 +36,10 @@ namespace FollowingTriangle.Editor
         private const string PreviewScenePath =
             SceneBuildUtility.SceneDirectory + "/ExperimentDevicePreview.unity";
 
+        /// <summary>見え方確認用の記録シーン（短い試行で自分の運動を録る）。</summary>
+        private const string PreviewRecorderScenePath =
+            SceneBuildUtility.SceneDirectory + "/RecorderDevicePreview.unity";
+
         private const string PreviewSettingsPath =
             SceneBuildUtility.SettingsDirectory + "/ExperimentSettings.QuickTest.asset";
 
@@ -134,6 +138,12 @@ namespace FollowingTriangle.Editor
             BuildExperimentScene(PreviewSettingsPath, PreviewScenePath, stimulusIds);
             RegisterScene(PreviewScenePath);
 
+            // 自分の運動を短い試行で録るためのシーンも作る。
+            // 合成刺激は既知の正弦波で、人の運動とは質が違う。
+            // 自分で一度動いて録れば、実際の運動で見え方を確認できる。
+            BuildRecorderScene(PreviewSettingsPath, PreviewRecorderScenePath);
+            RegisterScene(PreviewRecorderScenePath);
+
             var reloaded = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(PreviewSettingsPath);
             float trial = reloaded != null ? reloaded.TrialDurationSeconds : 0f;
 
@@ -150,10 +160,15 @@ namespace FollowingTriangle.Editor
                 $"  刺激 {string.Join(" / ", stimulusIds)}" +
                 $"（変種 {settings.SyntheticStimulusVariant}）  被験者 PV01\n" +
                 "\n" +
-                "このシーンを開いて Play してください。\n" +
+                $"  {PreviewRecorderScenePath}\n" +
+                "    自分の運動を短い試行で録るシーン。録ったものを刺激に使うには\n" +
+                "    Stimulus Catalog の Stimulus Id Source を Explicit にして、\n" +
+                "    Stimulus Ids に録画時の Recording Id を入れる。\n" +
+                "\n" +
+                "上のシーンを開いて Play してください。\n" +
                 "  条件の ON/OFF と刺激の変種は ExperimentSettings.QuickTest で切り替え、\n" +
-                "  このメニューを実行し直してください。\n" +
-                "  本番データには使えません（刺激が合成録画で、区間長も本番と違います）");
+                "  Play し直すだけで効きます（シーンの作り直しは不要）。\n" +
+                "  本番データには使えません（区間長が本番と違います）");
         }
 
         private static void BuildExperimentScene() =>
@@ -238,12 +253,25 @@ namespace FollowingTriangle.Editor
             SceneBuildUtility.SaveScene(scene, scenePath);
         }
 
-        private static void BuildRecorderScene()
+        private static void BuildRecorderScene() =>
+            BuildRecorderScene(SceneBuildUtility.SettingsPath, RecorderScenePath);
+
+        /// <summary>
+        /// 記録モードの実機シーンを組み立てる。
+        /// 本番と見え方確認用で同じ経路を通す。差は与える設定アセットだけ。
+        /// </summary>
+        private static void BuildRecorderScene(string settingsPath, string scenePath)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            var settings = SceneBuildUtility.ReloadSettings();
-            if (settings == null) return;
+            // NewScene の後に読み直す。持ち越したインスタンスを配線すると
+            // 保存時に {fileID: 0} になる。
+            var settings = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(settingsPath);
+            if (settings == null)
+            {
+                Debug.LogError($"[DeviceSceneBuilder] {settingsPath} を読み込めませんでした。");
+                return;
+            }
 
             SceneBuildUtility.ApplyCommonRenderSettings();
             SceneBuildUtility.CreateBackgroundRoom();
@@ -266,7 +294,7 @@ namespace FollowingTriangle.Editor
             SceneBuildUtility.SetPrivateObjectField(controller, "hud", hud);
 
             rig.name = "OVRCameraRig";
-            SceneBuildUtility.SaveScene(scene, RecorderScenePath);
+            SceneBuildUtility.SaveScene(scene, scenePath);
         }
 
         /// <summary>

@@ -49,6 +49,10 @@ namespace FollowingTriangle.Core
         [Tooltip("片手だけ動かす区間で、動かすのが右手か。false なら左手。")]
         public bool oneHandIsRight;
 
+        [Tooltip("手の運動周波数にかける倍率。1 で素のまま、0.5 で速度が半分。\n" +
+                 "刺激ごとに周波数をずらす処理のあとに掛けるので、3 本すべてが同じ割合で遅くなる。")]
+        public float handFrequencyScale;
+
         /// <summary>仕様書 §9 の暫定値に沿った既定パラメータ。</summary>
         public static SyntheticMotionParameters Default => new SyntheticMotionParameters
         {
@@ -65,6 +69,7 @@ namespace FollowingTriangle.Core
             phaseOffsetRadians = 0f,
             oneHandSegmentId = "",
             oneHandIsRight = true,
+            handFrequencyScale = 1f,
         };
 
         /// <summary>
@@ -132,6 +137,13 @@ namespace FollowingTriangle.Core
                 var parameters = NarrowHands;
                 parameters.oneHandSegmentId = "segment_4";
                 parameters.oneHandIsRight = true;
+
+                // 手が速すぎて追えないという報告により半分にした。
+                // 刺激 3 本すべてに同じ倍率がかかる。
+                // 振幅は変えていないので、可動範囲は同じで速度だけ落ちる
+                // （正弦波の最大速度は 2*pi*f*A なので、周波数半分で速度半分）。
+                // **§9 の暫定値であり、パイロットで確定する対象。**
+                parameters.handFrequencyScale = 0.5f;
                 return parameters;
             }
         }
@@ -184,6 +196,20 @@ namespace FollowingTriangle.Core
         }
 
         /// <summary>
+        /// 実際に使う手の運動周波数 [Hz]。倍率を掛けたあとの値。
+        ///
+        /// 倍率はここで掛ける。生成側だけで掛けると、SyntheticMotion を直接使った場合に
+        /// 効かない（実際にテストで検出した）。ここに置けばどの経路でも同じ速度になる。
+        ///
+        /// 0 以下は 1 として扱う。<see cref="SyntheticMotionParameters"/> は
+        /// シリアライズされるので、この項目を追加する前に保存されたアセットでは
+        /// 0 が入る。そのまま使うと手が完全に止まり、原因の分かりにくい不具合になる。
+        /// </summary>
+        public float EffectiveHandFrequencyHz =>
+            parameters.handFrequencyHz
+            * (parameters.handFrequencyScale > 0f ? parameters.handFrequencyScale : 1f);
+
+        /// <summary>
         /// 経過時刻におけるサンプル。
         /// </summary>
         /// <param name="elapsedSeconds">録画開始からの経過時刻 [s]。</param>
@@ -198,7 +224,7 @@ namespace FollowingTriangle.Core
 
             float headPhase = 2f * Mathf.PI * parameters.headTranslationFrequencyHz * tau
                               + parameters.phaseOffsetRadians;
-            float handPhase = 2f * Mathf.PI * parameters.handFrequencyHz * tau
+            float handPhase = 2f * Mathf.PI * EffectiveHandFrequencyHz * tau
                               + parameters.phaseOffsetRadians;
 
             float headShift = headMoves

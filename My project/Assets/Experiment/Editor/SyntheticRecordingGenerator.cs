@@ -71,6 +71,11 @@ namespace FollowingTriangle.Editor
                 // 運動の振幅は変えない。刺激間で難易度が変わると条件効果と交絡する。
                 parameters.phaseOffsetRadians = i * (2f * Mathf.PI / 3f);
                 parameters.headTranslationFrequencyHz = 0.25f + 0.03f * i;
+
+                // ここで上書きするので、変種側で handFrequencyHz を直接設定しても
+                // 生成される録画には反映されない。速度を変えるときは
+                // handFrequencyScale を使う。倍率は SyntheticMotion が掛けるため、
+                // ここでは掛けない（掛けると二重になる）。
                 parameters.handFrequencyHz = 0.35f - 0.04f * i;
 
                 var motion = new SyntheticMotion(parameters, schedule);

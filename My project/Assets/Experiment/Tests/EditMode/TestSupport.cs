@@ -112,6 +112,16 @@ namespace FollowingTriangle.Tests
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        public static void SetPrivateColor(Object target, string fieldName, Color value)
+        {
+            var serialized = new SerializedObject(target);
+            var property = serialized.FindProperty(fieldName);
+            Assert.That(property, Is.Not.Null, $"{target.GetType().Name}.{fieldName} が見つかりません");
+
+            property.colorValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         public static void SetPrivateBool(Object target, string fieldName, bool value)
         {
             var serialized = new SerializedObject(target);

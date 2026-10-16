@@ -40,6 +40,10 @@ namespace FollowingTriangle.Editor
         private const string PreviewRecorderScenePath =
             SceneBuildUtility.SceneDirectory + "/RecorderDevicePreview.unity";
 
+        /// <summary>見え方を詰めるためのシーン。自分の三角形だけを出す。</summary>
+        private const string AppearanceScenePath =
+            SceneBuildUtility.SceneDirectory + "/AppearanceDevice.unity";
+
         private const string PreviewSettingsPath =
             SceneBuildUtility.SettingsDirectory + "/ExperimentSettings.QuickTest.asset";
 
@@ -169,6 +173,92 @@ namespace FollowingTriangle.Editor
                 "  条件の ON/OFF と刺激の変種は ExperimentSettings.QuickTest で切り替え、\n" +
                 "  Play し直すだけで効きます（シーンの作り直しは不要）。\n" +
                 "  本番データには使えません（区間長が本番と違います）");
+        }
+
+
+        /// <summary>
+        /// 見え方を詰めるためのシーンを作る。
+        ///
+        /// 相手の三角形を出さず、自分の三角形だけを常時表示する。試行フローも
+        /// Registration も無いので、かぶったまま自由に動いて見え方だけを確かめられる。
+        ///
+        /// **設定を変えると実行中でもその場で反映される。** 色・中点・中点三角形・
+        /// 球の大きさ・線の太さを ExperimentSettings で動かしながら決められる。
+        /// 本番の試行ではこうはならない。試行の途中で見え方が変わってはいけないので、
+        /// ExperimentDriver は試行の開始時に 1 回だけ設定する。
+        ///
+        /// 本番の ExperimentSettings に結び付けてある。ここで詰めた値が
+        /// そのまま本番の見え方になる。
+        /// **見え方確認用のシーン（Build Preview Scene）は QuickTest の設定を読むので、
+        /// そちらにも同じ値を入れないと反映されない。**
+        /// </summary>
+        [MenuItem("Following Triangle/Device (Quest)/Build Appearance Scene (self only)")]
+        public static void BuildAppearanceScene()
+        {
+            const string title = "Build Appearance Scene";
+            if (!SceneBuildUtility.CanBuildScene(title)) return;
+
+            TmpEssentialResourcesInstaller.WarnIfMissing(title);
+            JapaneseFontSetup.EnsureFontAsset();
+            SceneBuildUtility.EnsureSettingsAsset();
+
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(CameraRigPrefabPath) == null)
+            {
+                Debug.LogError(
+                    $"[{title}] {CameraRigPrefabPath} が見つかりません。" +
+                    "Meta XR SDK が導入されているか確認してください。");
+                return;
+            }
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            // NewScene の後に読み直す。持ち越したインスタンスを配線すると
+            // 保存時に {fileID: 0} になる。
+            var settings = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(
+                SceneBuildUtility.SettingsPath);
+            if (settings == null)
+            {
+                Debug.LogError($"[{title}] {SceneBuildUtility.SettingsPath} を読み込めませんでした。");
+                return;
+            }
+
+            SceneBuildUtility.ApplyCommonRenderSettings();
+
+            // 背景は外さない。自分の運動を知覚するために必要で（§4.4）、
+            // 頂点の色が背景に対して見えるか（§10-1）もここで確かめる。
+            SceneBuildUtility.CreateBackgroundRoom();
+
+            var rig = CreateOvrRig(settings, out var vertexSource, out _, out _,
+                out var centerEyeAnchor);
+
+            var selfView = new GameObject("Self Triangle (B)").AddComponent<TriangleView>();
+
+            var hud = new GameObject("HUD").AddComponent<RecorderHud>();
+            SceneBuildUtility.SetPrivateObjectField(hud, "headTransform", centerEyeAnchor);
+
+            var presenter = new GameObject("Self Triangle Presenter")
+                .AddComponent<SelfTrianglePresenter>();
+            SceneBuildUtility.SetPrivateObjectField(presenter, "settings", settings);
+            SceneBuildUtility.SetPrivateObjectField(presenter, "vertexSourceBehaviour", vertexSource);
+            SceneBuildUtility.SetPrivateObjectField(presenter, "selfTriangleView", selfView);
+            SceneBuildUtility.SetPrivateObjectField(presenter, "hud", hud);
+
+            rig.name = "OVRCameraRig";
+            SceneBuildUtility.SaveScene(scene, AppearanceScenePath);
+            RegisterScene(AppearanceScenePath);
+
+            Debug.Log(
+                $"[{title}] 見え方を詰めるシーンを生成しました。\n" +
+                $"  {AppearanceScenePath}\n" +
+                "  相手の三角形は出ません。自分の三角形だけが常時出ます。\n" +
+                "\n" +
+                $"  設定: {SceneBuildUtility.SettingsPath}\n" +
+                "  Play 中に変えた値がその場で反映されます（色・中点・中点三角形・\n" +
+                "  球の大きさ・線の太さ・条件 C1/C2/C3）。\n" +
+                "  条件は Self Triangle Presenter の Condition で切り替えます。\n" +
+                "\n" +
+                "  注意: 見え方確認用のシーン（Build Preview Scene）は\n" +
+                "  ExperimentSettings.QuickTest を読みます。そちらにも同じ値を入れてください。");
         }
 
         private static void BuildExperimentScene() =>

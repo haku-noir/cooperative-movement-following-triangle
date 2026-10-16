@@ -27,8 +27,13 @@ namespace FollowingTriangle.Runtime
         [Tooltip("実行中に切り替えると即座に反映される。C1 と C2 で表示が変わらないことを目視確認できる。")]
         private Condition condition = Condition.C1;
 
+        [Header("状態表示 (任意)")]
+        [SerializeField]
+        [Tooltip("トラッキングが取れないときに理由を出す HUD。未設定でも動く。")]
+        private RecorderHud hud;
+
         private IVertexSource vertexSource;
-        private Condition appliedCondition;
+        private TriangleVisualConfig appliedVisuals;
         private bool configured;
 
         /// <summary>直近フレームのサンプル。段階2 以降の記録・誤差算出はここを読む。</summary>
@@ -65,31 +70,52 @@ namespace FollowingTriangle.Runtime
 
         private void Update()
         {
-            if (!configured || condition != appliedCondition)
-            {
-                ApplyCondition();
-            }
+            ApplyVisualsIfChanged();
 
             if (!vertexSource.TryGetSample(out var sample))
             {
                 HasSample = false;
                 selfTriangleView.SetVisible(false);
+
+                if (hud != null)
+                {
+                    hud.SetWarning(TrackingMessages.Unavailable(vertexSource.UnavailableReason));
+                }
+
                 return;
             }
 
             LatestSample = sample;
             HasSample = true;
 
+            if (hud != null) hud.SetWarning(null);
+
             selfTriangleView.SetVisible(true);
             selfTriangleView.SetVertices(sample.v0, sample.v1, sample.v2);
         }
 
-        private void ApplyCondition()
+        /// <summary>
+        /// 見え方の設定が変わっていたら描画に反映する。
+        ///
+        /// 条件だけでなく <see cref="ExperimentSettings"/> 側の変更（色・中点・
+        /// 中点三角形・球の大きさなど）も拾う。毎フレーム
+        /// <see cref="ConditionVisuals.For"/> を作り直して前回と比べるだけで、
+        /// 値が同じなら何もしない。構造体の比較なので負荷は無視できる。
+        ///
+        /// **これは見え方を確かめるためのシーン専用の振る舞い。**
+        /// 本番の試行では <see cref="ExperimentDriver"/> が試行の開始時に 1 回だけ
+        /// 設定する。試行の途中で見え方が変わってはいけないため。
+        /// </summary>
+        private void ApplyVisualsIfChanged()
         {
+            var visuals = ConditionVisuals.For(condition, settings, TriangleRole.Self);
+
+            if (configured && visuals.Equals(appliedVisuals)) return;
+
             // 条件から描画パラメータへの変換は ConditionVisuals 一箇所に閉じている。
             // ここには条件ごとの分岐を書かない。
-            selfTriangleView.Configure(ConditionVisuals.For(condition, settings, TriangleRole.Self));
-            appliedCondition = condition;
+            selfTriangleView.Configure(visuals);
+            appliedVisuals = visuals;
             configured = true;
         }
     }

@@ -41,7 +41,16 @@ namespace FollowingTriangle.Editor
         /// 別の運動が再生されることになる。
         /// </summary>
         /// <param name="idPrefix">刺激 ID の接頭辞。"take" なら take1/take2/take3。</param>
-        public static bool GenerateThreeStimuli(ExperimentSettings settings, string idPrefix)
+        /// <summary>既定の運動パラメータで 3 本作る。</summary>
+        public static bool GenerateThreeStimuli(ExperimentSettings settings, string idPrefix) =>
+            GenerateThreeStimuli(settings, idPrefix, SyntheticStimulusVariant.Default);
+
+        /// <summary>
+        /// 変種を指定して 3 本作る。ID は変種ごとに別になるので、
+        /// 両方生成しておけば設定を変えるだけで切り替えられる。
+        /// </summary>
+        public static bool GenerateThreeStimuli(
+            ExperimentSettings settings, string idPrefix, SyntheticStimulusVariant variant)
         {
             var schedule = RecordingSchedule.FromSettings(settings);
             if (!schedule.Validate(out string scheduleError))
@@ -55,7 +64,7 @@ namespace FollowingTriangle.Editor
 
             for (int i = 0; i < GraecoLatinSquare.Order; i++)
             {
-                var parameters = SyntheticMotionParameters.Default;
+                var parameters = variant.Parameters();
                 parameters.neckOffsetD = settings.NeckOffsetD;
 
                 // 刺激ごとに位相と周波数をずらして別物にする。
@@ -65,7 +74,7 @@ namespace FollowingTriangle.Editor
                 parameters.handFrequencyHz = 0.35f - 0.04f * i;
 
                 var motion = new SyntheticMotion(parameters, schedule);
-                string recordingId = $"{idPrefix}{i + 1}";
+                string recordingId = variant.IdFor(idPrefix, i + 1);
 
                 var file = SyntheticRecordingBuilder.Build(
                     motion, SampleRateHz, recordingId,
@@ -84,8 +93,9 @@ namespace FollowingTriangle.Editor
                     $"L = {motion.RestCharacteristicLength:F4} m\n    {path}");
             }
 
+            var ids = variant.IdsFor(idPrefix);
             report.AppendLine(
-                $"  刺激 ID: {idPrefix}1 / {idPrefix}2 / {idPrefix}3" +
+                $"  変種 {variant}  刺激 ID: {string.Join(" / ", ids)}" +
                 $"  総時間 {schedule.TotalSeconds:F0} s" +
                 $"  保存先 {RecordingStorage.DirectoryFor(settings)}");
 

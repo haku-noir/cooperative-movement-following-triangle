@@ -137,7 +137,30 @@ namespace FollowingTriangle.Editor
         [MenuItem("Following Triangle/Print Counterbalance Table")]
         public static void PrintCounterbalanceTable()
         {
-            Debug.Log(GraecoLatinSquare.DescribeCycle());
+            // 設定で条件を減らしていると §5.5 の構成では無くなるため、
+            // 実際に有効な条件で表を作る。常に 3 条件の表を出すと、
+            // 印刷した表と実際の割付が食い違う。
+            var settings = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(
+                SceneBuildUtility.SettingsPath);
+
+            if (settings == null)
+            {
+                Debug.LogWarning(
+                    $"[Print Counterbalance Table] {SceneBuildUtility.SettingsPath} が無いため、" +
+                    "仕様書どおりの 3 条件で表示します。");
+                Debug.Log(GraecoLatinSquare.DescribeCycle());
+                return;
+            }
+
+            var conditions = settings.EnabledConditions;
+            if (conditions.Length == 0)
+            {
+                Debug.LogError(
+                    "[Print Counterbalance Table] 実施する条件が 1 つも有効になっていません。");
+                return;
+            }
+
+            Debug.Log(CounterbalanceDesign.Describe(conditions, GraecoLatinSquare.Order));
         }
 
         private static void PopulateExperiment(ExperimentSettings settings)

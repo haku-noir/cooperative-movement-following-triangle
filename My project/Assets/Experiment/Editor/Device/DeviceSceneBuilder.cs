@@ -39,8 +39,6 @@ namespace FollowingTriangle.Editor
         private const string PreviewSettingsPath =
             SceneBuildUtility.SettingsDirectory + "/ExperimentSettings.QuickTest.asset";
 
-        private static readonly string[] PreviewStimulusIds = { "qt1", "qt2", "qt3" };
-
         // 仕様書 §1 / §2.3 が要求する設定値。SDK のソースから確認した数値。
         private const int TrackingOriginFloorLevel = 1;   // OVRPlugin.TrackingOrigin.FloorLevel
         private const int HandLeft = 0;                   // OVRPlugin.Hand / SkeletonType / MeshType
@@ -122,25 +120,39 @@ namespace FollowingTriangle.Editor
                 return;
             }
 
-            if (!SyntheticRecordingGenerator.GenerateThreeStimuli(settings, "qt"))
+            // 両方の変種を作る。ID が別なので、設定を変えるだけで切り替えられる。
+            foreach (SyntheticStimulusVariant variant in
+                     System.Enum.GetValues(typeof(SyntheticStimulusVariant)))
             {
-                Debug.LogError($"[{title}] 刺激の生成に失敗しました。");
+                if (SyntheticRecordingGenerator.GenerateThreeStimuli(settings, "qt", variant)) continue;
+
+                Debug.LogError($"[{title}] 刺激の生成に失敗しました（変種 {variant}）。");
                 return;
             }
 
-            BuildExperimentScene(PreviewSettingsPath, PreviewScenePath, PreviewStimulusIds);
+            var stimulusIds = settings.SyntheticStimulusVariant.IdsFor("qt");
+            BuildExperimentScene(PreviewSettingsPath, PreviewScenePath, stimulusIds);
             RegisterScene(PreviewScenePath);
 
             var reloaded = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(PreviewSettingsPath);
             float trial = reloaded != null ? reloaded.TrialDurationSeconds : 0f;
 
+            var conditions = settings.EnabledConditions;
+            var order = conditions.Length > 0
+                ? CounterbalanceDesign.For(1, conditions, stimulusIds.Length)
+                : new TrialAssignment[0];
+
             Debug.Log(
                 $"[{title}] 見え方確認用のシーンを生成しました。\n" +
                 $"  {PreviewScenePath}\n" +
-                $"  1 試行 {trial:F0} 秒 × 3 試行（C1 → C2 → C3 の順）\n" +
-                $"  刺激 {string.Join(" / ", PreviewStimulusIds)}  被験者 PV01\n" +
+                $"  1 試行 {trial:F0} 秒 × {conditions.Length} 試行" +
+                $"（{string.Join(" → ", System.Array.ConvertAll(order, a => a.Condition.ToString()))}）\n" +
+                $"  刺激 {string.Join(" / ", stimulusIds)}" +
+                $"（変種 {settings.SyntheticStimulusVariant}）  被験者 PV01\n" +
                 "\n" +
                 "このシーンを開いて Play してください。\n" +
+                "  条件の ON/OFF と刺激の変種は ExperimentSettings.QuickTest で切り替え、\n" +
+                "  このメニューを実行し直してください。\n" +
                 "  本番データには使えません（刺激が合成録画で、区間長も本番と違います）");
         }
 

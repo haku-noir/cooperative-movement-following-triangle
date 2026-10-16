@@ -58,6 +58,45 @@ namespace FollowingTriangle.Core
             handFrequencyHz = 0.35f,
             phaseOffsetRadians = 0f,
         };
+
+        /// <summary>
+        /// 両手の間隔を狭めたパラメータ。
+        ///
+        /// 2 頂点を同時に注視できないという報告を受けて用意した。
+        ///
+        /// 開きの角度は、目から見た左右方向の見開き角で評価する。
+        /// 手は首頂点から (±armSpan, _, armForward)、目は首頂点の neckOffsetD 上にあるので
+        ///
+        ///     開き = 2 * atan( armSpan / sqrt(neckOffsetD^2 + armForward^2) )
+        ///
+        /// 目から手までの直線距離で割るのではないことに注意（左右軸に垂直な成分で割る）。
+        ///
+        ///   Default      2 * atan(0.40 / 0.250) = 約 116 度
+        ///   NarrowHands  2 * atan(0.20 / 0.381) = 約 55 度
+        ///
+        /// Quest 3 の水平視野は約 110 度なので、Default では静止時点で両手が視野の端か
+        /// その外に来る。報告された症状と一致する。
+        ///
+        /// 変更点と根拠
+        ///   armSpan       0.40 → 0.20  両手の間隔を 0.40 m に。開きが 116 度から 55 度へ
+        ///   armForward    0.20 → 0.35  横に詰めた分を前に出し、三角形がつぶれるのを防ぐ
+        ///                              （§7.2 の退化を避ける。底辺 0.40 m / 高さ 0.35 m）
+        ///   handAmplitude 0.18 → 0.12  手の振れで開きが広がり戻るのを抑える
+        ///
+        /// **これらは暫定値である。** 仕様書 §9 は運動の振幅をパイロットで確定すると
+        /// しており、ここで決めた値に測定上の根拠はない。見やすさの確認用。
+        /// </summary>
+        public static SyntheticMotionParameters NarrowHands
+        {
+            get
+            {
+                var parameters = Default;
+                parameters.armSpan = 0.20f;
+                parameters.armForward = 0.35f;
+                parameters.handAmplitude = 0.12f;
+                return parameters;
+            }
+        }
     }
 
     /// <summary>

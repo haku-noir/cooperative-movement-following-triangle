@@ -77,6 +77,18 @@ namespace FollowingTriangle.Core
         /// <summary>グレコ・ラテン方格の割付行（0 始まり）。</summary>
         public int assignmentRow;
 
+        /// <summary>実施した条件の一覧（C1/C2/C3 など）。条件を減らした記録を後から判別する。</summary>
+        public string enabledConditions = "";
+
+        /// <summary>割付が 1 周して戻るまでの被験者数。被験者数はこの倍数である必要がある。</summary>
+        public int counterbalanceCycleLength;
+
+        /// <summary>
+        /// 仕様書 §5.5 のグレコ・ラテン方格そのままの構成か（3 条件・3 刺激）。
+        /// false の記録は条件-刺激対応の均衡が保証されない。
+        /// </summary>
+        public bool followsSpecCounterbalance;
+
         public string conditionId = "";
         public string stimulusId = "";
 

@@ -76,7 +76,10 @@ namespace FollowingTriangle.Runtime
                 else missing.Add(id);
             }
 
-            IsComplete = missing.Count == 0 && DeclaredCount == GraecoLatinSquare.Order;
+            // 宣言した刺激がすべて揃っているか。本数そのものは問わない。
+            // 本数が割付に足りるかは CounterbalanceDesign 側の問題で、
+            // ここで 3 本固定にすると条件を減らした構成を弾いてしまう。
+            IsComplete = missing.Count == 0 && DeclaredCount > 0;
 
             LastScanSummary =
                 $"見つかった刺激 {found.Count}/{DeclaredCount}" +

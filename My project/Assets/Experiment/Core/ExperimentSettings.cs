@@ -160,11 +160,59 @@ namespace FollowingTriangle.Core
         private bool showProgressToParticipant = false;
 
         // ------------------------------------------------------------------
+        // 実施する条件 / 刺激の選択
+        // ------------------------------------------------------------------
+        [Header("実施する条件 (仕様書 §0.2, §5.5)")]
+        [SerializeField]
+        [Tooltip("C1 頂点のみ + 「3つの点を合わせてください」")]
+        private bool useC1 = true;
+
+        [SerializeField]
+        [Tooltip("C2 頂点のみ + 「3点を三角形と見なし、その三角形を合わせてください」\n" +
+                 "C1 と見え方は完全に同一で、教示文だけが違う。\n" +
+                 "C1 と C2 の差が §0.2 の中心的な問い（教示＝認知的枠組みの効果）。")]
+        private bool useC2 = true;
+
+        [SerializeField]
+        [Tooltip("C3 頂点 + 辺 + 「三角形を合わせてください」")]
+        private bool useC3 = true;
+
+        [Header("合成刺激の選択（見え方の確認用。本番は実機の録画を使う）")]
+        [SerializeField]
+        [Tooltip("どの合成刺激を使うか。\n" +
+                 "Default: 両手の間隔 0.80 m（見開き約 116 度）。仕様書 §9 の暫定値どおりだが視野の外に出る。\n" +
+                 "NarrowHands: 両手の間隔 0.40 m（見開き約 55 度）。2 頂点を同時に見やすい。\n" +
+                 "切り替えたら Build Preview Scene を実行し直すこと。")]
+        private SyntheticStimulusVariant syntheticStimulusVariant =
+            SyntheticStimulusVariant.NarrowHands;
+
+        // ------------------------------------------------------------------
         // §0.3 スコープ外
         // ------------------------------------------------------------------
         [Header("実験2の要因 (仕様書 §0.3：本実装では未実装のパラメータ枠)")]
         [SerializeField]
         private Experiment2Parameters experiment2 = new Experiment2Parameters();
+
+        /// <summary>
+        /// 実施する条件。設定の並び順ではなく C1, C2, C3 の順で返す。
+        ///
+        /// 条件を減らすと §5.5 の割付が成立しなくなる点に注意。
+        /// 詳細は <see cref="CounterbalanceDesign"/> を参照。
+        /// </summary>
+        public Condition[] EnabledConditions
+        {
+            get
+            {
+                var enabled = new System.Collections.Generic.List<Condition>(3);
+                if (useC1) enabled.Add(Condition.C1);
+                if (useC2) enabled.Add(Condition.C2);
+                if (useC3) enabled.Add(Condition.C3);
+                return enabled.ToArray();
+            }
+        }
+
+        /// <summary>どの合成刺激を使うか（見え方の確認用）。</summary>
+        public SyntheticStimulusVariant SyntheticStimulusVariant => syntheticStimulusVariant;
 
         public float NeckOffsetD => neckOffsetD;
         public HandVertexBone HandVertexBone => handVertexBone;

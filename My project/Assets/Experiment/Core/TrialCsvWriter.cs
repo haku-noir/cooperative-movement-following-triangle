@@ -90,6 +90,11 @@ namespace FollowingTriangle.Core
             Comment(builder, "neck_offset_d_over_h", h.normalizedNeckOffset.ToString("F6", Invariant));
             Comment(builder, "hand_vertex_bone", h.handVertexBone);
             Comment(builder, "vertex_input_source", h.vertexInputSource);
+            Comment(builder, "enabled_conditions", h.enabledConditions);
+            Comment(builder, "counterbalance_cycle_length",
+                h.counterbalanceCycleLength.ToString(Invariant));
+            Comment(builder, "follows_spec_counterbalance",
+                h.followsSpecCounterbalance ? "1" : "0");
             Comment(builder, "recompute_neck_vertex_on_playback",
                 h.recomputeNeckVertexOnPlayback ? "true" : "false");
 

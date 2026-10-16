@@ -87,6 +87,14 @@ namespace FollowingTriangle.Runtime
         private ParticipantProfile profile;
 
         private TrialAssignment[] assignments;
+
+        /// <summary>
+        /// 割付に使う刺激の本数。カタログが無い構成でも割付が決まるよう 3 を既定にする。
+        /// </summary>
+        private int StimulusCount =>
+            stimulusCatalog != null && stimulusCatalog.DeclaredCount > 0
+                ? stimulusCatalog.DeclaredCount
+                : GraecoLatinSquare.Order;
         private int trialCursor;
         private RecordingFile currentRecording;
         private string currentStimulusId = "";
@@ -228,9 +236,14 @@ namespace FollowingTriangle.Runtime
         {
             if (input.MarkerPressedThisFrame) participantNumber++;
 
+            var enabledConditions = settings.EnabledConditions;
+            int cycle = enabledConditions.Length == 0
+                ? 0
+                : CounterbalanceDesign.CycleLength(enabledConditions, StimulusCount);
+
             ShowMessage(
                 $"被験者 {ParticipantId}\n" +
-                $"割付行 {GraecoLatinSquare.RowFor(participantNumber) + 1} / {GraecoLatinSquare.Order}\n" +
+                $"条件 {enabledConditions.Length} / 刺激 {StimulusCount}（{cycle} 名 1 周期）\n" +
                 "マーカーキーで番号を進める / 確定キーで開始");
 
             if (!input.ConfirmPressedThisFrame) return;
@@ -241,8 +254,24 @@ namespace FollowingTriangle.Runtime
                 return;
             }
 
-            assignments = GraecoLatinSquare.For(number);
+            if (enabledConditions.Length == 0)
+            {
+                Halt("実施する条件が 1 つも有効になっていません。ExperimentSettings で有効にしてください。");
+                return;
+            }
+
+            assignments = CounterbalanceDesign.For(number, enabledConditions, StimulusCount);
             trialCursor = 0;
+
+            if (!CounterbalanceDesign.IsFullSpecDesign(enabledConditions, StimulusCount))
+            {
+                // 条件を減らすと §5.5 の構成が成立しない。止めはしないが必ず残す。
+                Debug.LogWarning(
+                    $"[{nameof(ExperimentDriver)}] 仕様書 §5.5 の構成ではありません" +
+                    $"（条件 {enabledConditions.Length} / 刺激 {StimulusCount}）。" +
+                    "条件-刺激対応の均衡は保証されません。" +
+                    "Print Counterbalance Table で実際の出現回数を確認してください。");
+            }
 
             Debug.Log(
                 $"[{nameof(ExperimentDriver)}] 被験者 {ParticipantId} (番号 {number}) の割付: " +
@@ -514,7 +543,13 @@ namespace FollowingTriangle.Runtime
                 logKind = logKind,
                 participantId = ParticipantId,
                 participantNumber = number,
-                assignmentRow = GraecoLatinSquare.RowFor(number),
+                assignmentRow = (number - 1) % Math.Max(1, settings.EnabledConditions.Length),
+                enabledConditions = string.Join(
+                    "/", Array.ConvertAll(settings.EnabledConditions, c => c.ToString())),
+                counterbalanceCycleLength = CounterbalanceDesign.CycleLength(
+                    settings.EnabledConditions, StimulusCount),
+                followsSpecCounterbalance = CounterbalanceDesign.IsFullSpecDesign(
+                    settings.EnabledConditions, StimulusCount),
                 conditionId = assignment.Condition.ToString(),
                 stimulusId = currentStimulusId,
                 trialIndex = assignment.Position + 1,

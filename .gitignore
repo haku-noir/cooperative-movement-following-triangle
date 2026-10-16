@@ -62,8 +62,14 @@ crashlytics-build.properties
 *.csv
 !docs/**/*.csv
 
+# ---- Meeting transcripts (private, local only) ----
+/chats/
+
 # ---- OS ----
 Thumbs.db
 ehthumbs.db
 Desktop.ini
 .DS_Store
+
+# ---- Analysis output (regenerated from the CSVs) ----
+/analysis/out/

@@ -113,6 +113,9 @@ namespace FollowingTriangle.Core
 
             // §5.3 Registration。A 側の列は変換後なので、元に戻すためにここを使う。
             Comment(builder, "registration_method", h.registrationMethod);
+            Comment(builder, "vertical_alignment", h.verticalAlignment);
+            Comment(builder, "eye_height_A_m", h.eyeHeightA.ToString(PositionFormat, Invariant));
+            Comment(builder, "eye_height_B_m", h.eyeHeightB.ToString(PositionFormat, Invariant));
             Comment(builder, "registration_residual_rms_m",
                 h.registrationResidualRms.ToString(PositionFormat, Invariant));
             Comment(builder, "registration_residual_per_vertex_m",

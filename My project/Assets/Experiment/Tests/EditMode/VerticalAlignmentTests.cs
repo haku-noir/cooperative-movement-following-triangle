@@ -1,0 +1,272 @@
+using FollowingTriangle.Core;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace FollowingTriangle.Tests
+{
+    /// <summary>
+    /// 身長差があるときの高さ合わせ。
+    ///
+    /// **実機で報告された症状のテスト。** 身長の違う人どうしだと、自分の三角形と
+    /// 相手の三角形の高さがずれていた。
+    ///
+    /// 原因は、鉛直位置を基準姿勢の当てはめから決めていたこと。当てはめに任せると
+    /// 鉛直位置が**そのときの腕の構え方**で決まるうえ、首頂点のオフセット d が
+    /// 全員 0.15 m 固定（§2.2）で腕の長さだけが体格で変わるため、三角形の形が
+    /// 相似にならず、一様スケールでは重ならない。残差が首の高さのずれとして出る。
+    ///
+    /// 眼高はキャリブレーション（§5.1）で測った身体そのものの寸法なので、
+    /// 腕の構えに左右されない。これを使って鉛直方向を決める。
+    /// </summary>
+    public class VerticalAlignmentTests
+    {
+        private const float NeckOffsetD = 0.15f;
+
+        /// <summary>
+        /// 眼高 h の人の基準姿勢。手は首から span 横・forward 前・drop 下。
+        /// 腕の長さは身長に比例させるが、**首頂点のオフセット d は固定**（§2.2）。
+        /// この「d だけ比例しない」ことが形の違いを生む。
+        /// </summary>
+        private static (Triangle triangle, PerformerCalibration calibration) Person(
+            float eyeHeight, float span, float forward, float drop, float x = 0f, float z = 0f)
+        {
+            var head = new Vector3(x, eyeHeight, z);
+            var neck = new Vector3(x, eyeHeight - NeckOffsetD, z);
+
+            var v1 = neck + new Vector3(-span, -drop, forward);
+            var v2 = neck + new Vector3(span, -drop, forward);
+
+            float length = Mathf.Sqrt(span * span + forward * forward + drop * drop);
+
+            var calibration = new PerformerCalibration
+            {
+                eyeHeightMeters = eyeHeight,
+                neckToLeftHandMeters = length,
+                neckToRightHandMeters = length,
+                characteristicLength = length,
+                sampleCount = 100,
+            };
+
+            return (new Triangle(neck, v1, v2), calibration);
+        }
+
+        private static float NeckHeightError(StimulusTransform transform, Triangle a, Triangle b) =>
+            transform.Apply(a.V0).y - b.V0.y;
+
+        // ------------------------------------------------------------------
+        // 症状の再現
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// 形が相似なら、当てはめでも首の高さは合う。
+        ///
+        /// **最初このケースで症状を再現しようとして失敗した。** 身長差があっても
+        /// 三角形が相似なら一様スケールで厳密に重なるので、ずれは出ない。
+        /// 症状の原因は身長差そのものではなく、**形が相似でないこと**だった。
+        /// </summary>
+        [Test]
+        public void BaselineFit_IsAlreadyCorrectWhenTheShapesAreSimilar()
+        {
+            // 腕の長さを身長にきれいに比例させた 2 人。三角形は相似になる。
+            var (a, calibrationA) = Person(1.75f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.266f, 0.266f, 0.0886f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.FromBaselineFit,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(Mathf.Abs(NeckHeightError(transform, a, b)), Is.LessThan(0.001f));
+        }
+
+        /// <summary>
+        /// 形が相似でないと、当てはめでは首の高さがずれる。これが報告された症状。
+        ///
+        /// 実際の人の三角形は相似にならない。首頂点のオフセット d が全員 0.15 m 固定
+        /// （§2.2）で腕の長さだけが体格で変わるうえ、腕の構え方も人によって違う。
+        /// 3 点最小二乗は残差を 3 頂点に配分するので、形の食い違いが首の高さに出る。
+        /// </summary>
+        [Test]
+        public void BaselineFit_LeavesAVerticalErrorWhenTheShapesDiffer()
+        {
+            // B は腕を前に出して構えている。大きさではなく形が違う。
+            var (a, calibrationA) = Person(1.75f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.266f, 0.40f, 0.02f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.FromBaselineFit,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(Mathf.Abs(NeckHeightError(transform, a, b)), Is.GreaterThan(0.005f),
+                "形が違うと当てはめでは首の高さがずれる（これが報告された症状）");
+        }
+
+        /// <summary>
+        /// 首の高さで合わせれば、形が違っていても首は一致する。
+        /// 食い違いは手側へ移る。
+        /// </summary>
+        [Test]
+        public void NeckHeight_RemovesTheVerticalError()
+        {
+            var (a, calibrationA) = Person(1.75f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.266f, 0.40f, 0.02f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(Mathf.Abs(NeckHeightError(transform, a, b)), Is.LessThan(1e-4f),
+                "首の高さはぴたりと合う");
+        }
+
+        /// <summary>
+        /// A の首頂点が B の首頂点の高さにちょうど移ること。これがこの方式の定義。
+        /// 形がどうであれ成り立つ。
+        /// </summary>
+        [TestCase(1.50f, 1.80f)]
+        [TestCase(1.80f, 1.50f)]
+        [TestCase(1.65f, 1.65f)]
+        public void NeckHeight_MapsNeckToNeck(float heightA, float heightB)
+        {
+            var (a, calibrationA) = Person(heightA, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(heightB, 0.28f, 0.42f, 0.03f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(transform.Apply(a.V0).y, Is.EqualTo(b.V0.y).Within(1e-4f));
+        }
+
+        /// <summary>
+        /// 首の高さの差は、そのまま身長差になる。
+        /// 首頂点は頭部位置から決まる（V0 = head - d·up）ので d が打ち消し合う。
+        /// 「身長差でそのまま高さをシフトする」という要求がこの形で満たされる。
+        /// </summary>
+        [Test]
+        public void NeckHeightShift_EqualsTheHeightDifference()
+        {
+            const float heightA = 1.80f;
+            const float heightB = 1.55f;
+
+            var (a, calibrationA) = Person(heightA, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(heightB, 0.28f, 0.42f, 0.03f);
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(transform.translation.y, Is.EqualTo(heightB - heightA).Within(1e-4f));
+        }
+
+        // ------------------------------------------------------------------
+        // 水平方向には触らない
+        // ------------------------------------------------------------------
+
+        [Test]
+        public void VerticalAlignment_DoesNotChangeTheHorizontalFit()
+        {
+            var (a, calibrationA) = Person(1.75f, 0.30f, 0.30f, 0.10f, x: 0.4f, z: -0.3f);
+            var (b, calibrationB) = Person(1.55f, 0.266f, 0.266f, 0.0886f, x: -0.2f, z: 0.5f);
+
+            var fit = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.FromBaselineFit,
+                a, b, calibrationA, calibrationB);
+            var eye = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(eye.translation.x, Is.EqualTo(fit.translation.x).Within(1e-5f));
+            Assert.That(eye.translation.z, Is.EqualTo(fit.translation.z).Within(1e-5f));
+            Assert.That(eye.yawDegrees, Is.EqualTo(fit.yawDegrees).Within(1e-4f));
+            Assert.That(eye.scale, Is.EqualTo(fit.scale).Within(1e-6f));
+        }
+
+        [Test]
+        public void VerticalAlignment_ChangesOnlyTheVerticalTranslation()
+        {
+            var (a, calibrationA) = Person(1.80f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.26f, 0.26f, 0.087f);
+
+            var fit = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.FromBaselineFit,
+                a, b, calibrationA, calibrationB);
+            var eye = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(eye.translation.y, Is.Not.EqualTo(fit.translation.y).Within(1e-4f));
+        }
+
+        // ------------------------------------------------------------------
+        // 退避の経路
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// キャリブレーションが欠けていても首の高さ合わせは成り立つこと。
+        ///
+        /// 首の高さは基準姿勢の三角形そのものから取るので、眼高の記録が無い録画でも
+        /// 使える。眼高を使う実装にしていたときは、ここが 0 だと三角形が床の下へ
+        /// 飛ぶ危険があった。
+        /// </summary>
+        [Test]
+        public void MissingCalibration_StillAlignsTheNeckHeight()
+        {
+            var (a, _) = Person(1.75f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.266f, 0.266f, 0.0886f);
+
+            var invalid = new PerformerCalibration
+            {
+                eyeHeightMeters = 0f,
+                characteristicLength = 0.42f,
+                neckToLeftHandMeters = 0.42f,
+                neckToRightHandMeters = 0.42f,
+                sampleCount = 100,
+            };
+
+            var transform = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.NeckHeight,
+                a, b, invalid, calibrationB);
+
+            Assert.That(transform.Apply(a.V0).y, Is.EqualTo(b.V0.y).Within(1e-4f));
+        }
+
+        /// <summary>
+        /// 引数 4 つの古い呼び出しは、従来どおり当てはめで解くこと。
+        /// 既存の呼び出し元の挙動を黙って変えない。
+        /// </summary>
+        [Test]
+        public void LegacyOverload_StillUsesTheBaselineFit()
+        {
+            var (a, calibrationA) = Person(1.75f, 0.30f, 0.30f, 0.10f);
+            var (b, calibrationB) = Person(1.55f, 0.266f, 0.266f, 0.0886f);
+
+            var legacy = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, a, b, calibrationA, calibrationB);
+            var explicitFit = Registration.Solve(
+                RegistrationMethod.ThreeVertexLeastSquares, VerticalAlignment.FromBaselineFit,
+                a, b, calibrationA, calibrationB);
+
+            Assert.That(legacy.translation, Is.EqualTo(explicitFit.translation));
+        }
+
+        // ------------------------------------------------------------------
+        // 既定値
+        // ------------------------------------------------------------------
+
+        [Test]
+        public void Settings_DefaultToNeckHeight()
+        {
+            var settings = SettingsEditing.CreateDefault();
+
+            try
+            {
+                Assert.That(settings.VerticalAlignment,
+                    Is.EqualTo(VerticalAlignment.NeckHeight));
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings);
+            }
+        }
+    }
+}

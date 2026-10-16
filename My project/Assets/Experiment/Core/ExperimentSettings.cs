@@ -198,6 +198,16 @@ namespace FollowingTriangle.Core
         private RegistrationMethod registrationMethod = RegistrationMethod.ThreeVertexLeastSquares;
 
         [SerializeField]
+        [Tooltip("高さをどう合わせるか。\n" +
+                 "NeckHeight（既定）: 首頂点の高さを一致させる。身長差がそのまま\n" +
+                 "  高さのシフトになる。首頂点は頭部位置から決まるので、\n" +
+                 "  腕の構え方に左右されない。\n" +
+                 "FromBaselineFit: 基準姿勢の当てはめから決める（仕様書 §5.3 のまま）。\n" +
+                 "  三角形の形が合わないと、ずれが首の高さに出る。\n" +
+                 "使用した方式は試行ログのヘッダに記録される。")]
+        private VerticalAlignment verticalAlignment = VerticalAlignment.NeckHeight;
+
+        [SerializeField]
         [Tooltip("再生時に A の首頂点を head pose と現在の d から引き直す。" +
                  "off なら録画時の V0 をそのまま使う。録画には両方の情報が入っている。")]
         private bool recomputeNeckVertexOnPlayback = true;
@@ -330,6 +340,9 @@ namespace FollowingTriangle.Core
         public string RecordingsDirectoryName => recordingsDirectoryName;
         public string LogsDirectoryName => logsDirectoryName;
         public RegistrationMethod RegistrationMethod => registrationMethod;
+
+        /// <summary>高さの合わせ方。既定はキャリブレーションの眼高から決める。</summary>
+        public VerticalAlignment VerticalAlignment => verticalAlignment;
         public bool RecomputeNeckVertexOnPlayback => recomputeNeckVertexOnPlayback;
         public bool ShowOtherTriangleDuringBaseline => showOtherTriangleDuringBaseline;
         public bool ShowProgressToParticipant => showProgressToParticipant;

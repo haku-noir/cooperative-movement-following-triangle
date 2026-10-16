@@ -583,6 +583,9 @@ namespace FollowingTriangle.Runtime
                 normalizationLength = profile.calibration.characteristicLength,
 
                 registrationMethod = settings.RegistrationMethod.ToString(),
+                verticalAlignment = settings.VerticalAlignment.ToString(),
+                eyeHeightA = calibrationA != null ? calibrationA.eyeHeightMeters : 0f,
+                eyeHeightB = profile.calibration.eyeHeightMeters,
                 registrationResidualRms = stimulusPresenter.RegistrationResidualRms,
                 registrationResidualPerVertex = stimulusPresenter.RegistrationResidualPerVertex,
                 referenceTriangleA = stimulusPresenter.ReferenceA,

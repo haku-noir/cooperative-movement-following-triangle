@@ -11,6 +11,29 @@ namespace FollowingTriangle.Core
     /// 仕様書は解法を指定していないため、3 通りを実装して切り替えられるようにしてある。
     /// どれを使ったかは試行ログのヘッダに記録すること。
     /// </summary>
+    /// <summary>
+    /// 鉛直方向（高さ）をどう合わせるか。
+    ///
+    /// 仕様書 §5.3 は剛体変換を基準姿勢どうしの当てはめで解くとしている。
+    /// それだと鉛直位置が**そのときの腕の構え方**で決まってしまい、身長差が残る。
+    /// 眼高はキャリブレーション（§5.1）で測った身体そのものの寸法なので、
+    /// 腕の構えに左右されない。
+    /// </summary>
+    public enum VerticalAlignment
+    {
+        /// <summary>基準姿勢の当てはめから決める（仕様書 §5.3 のまま）。</summary>
+        FromBaselineFit = 0,
+
+        /// <summary>
+        /// 首頂点の高さを一致させる。身長差がそのまま高さのシフトになる。
+        ///
+        /// 首頂点は頭部位置から決まる（V0 = head - d·up）ので、その高さの差は
+        /// そのまま身長差にあたる。**腕の構え方に左右されない**のが要点で、
+        /// 当てはめだと腕を高く構えただけで三角形全体の高さが変わる。
+        /// </summary>
+        NeckHeight = 1,
+    }
+
     public enum RegistrationMethod
     {
         /// <summary>
@@ -77,8 +100,18 @@ namespace FollowingTriangle.Core
         /// <param name="baselineB">B の基準姿勢 3 s の平均三角形。</param>
         /// <param name="calibrationA">演者 A のキャリブレーション（録画メタデータ）。</param>
         /// <param name="calibrationB">被験者 B のキャリブレーション。</param>
+        /// <summary>
+        /// 既定の鉛直方向の決め方で解く。既存の呼び出しとの互換のために残してある。
+        /// </summary>
         public static StimulusTransform Solve(
             RegistrationMethod method,
+            in Triangle referenceA, in Triangle baselineB,
+            PerformerCalibration calibrationA, PerformerCalibration calibrationB) =>
+            Solve(method, VerticalAlignment.FromBaselineFit,
+                referenceA, baselineB, calibrationA, calibrationB);
+
+        public static StimulusTransform Solve(
+            RegistrationMethod method, VerticalAlignment verticalAlignment,
             in Triangle referenceA, in Triangle baselineB,
             PerformerCalibration calibrationA, PerformerCalibration calibrationB)
         {
@@ -93,6 +126,13 @@ namespace FollowingTriangle.Core
 
             SolveRigid(method, scaledA, baselineB, out float yawDegrees, out Vector3 translation);
 
+            if (verticalAlignment == VerticalAlignment.NeckHeight)
+            {
+                // 首頂点どうしを合わせる。スケールの中心が A の首頂点なので、
+                // A の首は pivot のまま動かない。そこへ B の首の高さを与えるだけ。
+                translation.y = baselineB.V0.y - pivot.y;
+            }
+
             return new StimulusTransform
             {
                 scale = scale,
@@ -101,6 +141,7 @@ namespace FollowingTriangle.Core
                 translation = translation,
             };
         }
+
 
         public static Triangle ScaleAbout(in Triangle triangle, Vector3 pivot, float scale)
         {

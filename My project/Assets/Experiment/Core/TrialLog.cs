@@ -149,6 +149,17 @@ namespace FollowingTriangle.Core
 
         // §5.3
         public string registrationMethod = "";
+
+        /// <summary>
+        /// 高さの合わせ方（FromBaselineFit / CalibratedEyeHeight）。
+        /// 仕様書 §5.3 は当てはめで解くとしているので、眼高から決めた記録は逸脱にあたる。
+        /// </summary>
+        public string verticalAlignment = "";
+
+        /// <summary>キャリブレーションで測った眼高 [m]。身長差を後処理で確認するため。</summary>
+        public float eyeHeightA;
+
+        public float eyeHeightB;
         public float registrationResidualRms;
 
         /// <summary>頂点ごとの Registration 残差 [m]（x = V0, y = V1, z = V2）。</summary>

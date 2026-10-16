@@ -171,7 +171,8 @@ namespace FollowingTriangle.Runtime
             BaselineB = baselineAccumulator.Average();
 
             Transform = Registration.Solve(
-                settings.RegistrationMethod, ReferenceA, BaselineB, calibrationA, profileB.calibration);
+                settings.RegistrationMethod, settings.VerticalAlignment,
+                ReferenceA, BaselineB, calibrationA, profileB.calibration);
 
             RegistrationResidualRms = Registration.ResidualRms(Transform, ReferenceA, BaselineB);
             IsRegistered = true;

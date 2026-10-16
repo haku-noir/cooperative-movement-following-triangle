@@ -106,6 +106,13 @@ namespace FollowingTriangle.Core
         public float normalizedNeckOffset;
         public string handVertexBone = "";
 
+        /// <summary>
+        /// 手の頂点の入力源（HandTracking / Controllers）。
+        /// 頂点の定義と信頼度の粒度が変わるため、必ず残す。
+        /// 演者 A と被験者 B でこれが違う記録は比較してはならない。
+        /// </summary>
+        public string vertexInputSource = "";
+
         // §5.1 / §5.2
         public float characteristicLengthA;
         public float characteristicLengthB;

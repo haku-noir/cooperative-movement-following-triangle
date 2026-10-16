@@ -1,4 +1,5 @@
 using System.Text;
+using FollowingTriangle.Core;
 using UnityEditor;
 using UnityEngine;
 
@@ -130,18 +131,39 @@ namespace FollowingTriangle.Editor
                            && config.handTrackingSupport
                            != OVRProjectConfig.HandTrackingSupport.ControllersOnly;
 
-            allSatisfied &= Line(report, handsOk,
+            // ハンドトラッキングが必要かどうかは、手の頂点をどこから取るかで決まる。
+            // コントローラ運用ならこの 2 項目は不要なので、満たしていなくても
+            // 「設定が足りない」と報告してはいけない（実際には正しく構成されている）。
+            var settings = AssetDatabase.LoadAssetAtPath<ExperimentSettings>(
+                SceneBuildUtility.SettingsPath);
+            var inputSource = settings != null
+                ? settings.VertexInputSource
+                : VertexInputSource.HandTracking;
+            bool handTrackingNeeded = inputSource == VertexInputSource.HandTracking;
+
+            Line(report, true,
+                "§2.3 手の頂点の入力源",
+                inputSource.ToString(),
+                handTrackingNeeded
+                    ? "ハンドトラッキングが必要"
+                    : "コントローラから取るため、以下 2 項目は不要");
+
+            allSatisfied &= Line(report, handsOk || !handTrackingNeeded,
                 "§1 Hand Tracking Support",
                 config != null ? config.handTrackingSupport.ToString() : "不明",
-                "ControllersAndHands（ControllersOnly だと V1/V2 が取れない）");
+                handTrackingNeeded
+                    ? "ControllersAndHands（ControllersOnly だと V1/V2 が取れない）"
+                    : "不問（コントローラ運用。切り戻せるよう有効のままでも害はない）");
 
             // manifest にハンドトラッキングの許可が入っているか。
             // プロジェクト設定だけ直して manifest を忘れると、APK でだけ手が取れない。
             bool manifestOk = HandTrackingDeclaredInManifest(out string manifestState);
-            allSatisfied &= Line(report, manifestOk || !handsOk,
+            allSatisfied &= Line(report, manifestOk || !handsOk || !handTrackingNeeded,
                 "§2.3 AndroidManifest のハンドトラッキング許可",
                 manifestState,
-                "oculus.software.handtracking と com.oculus.permission.HAND_TRACKING");
+                handTrackingNeeded
+                    ? "oculus.software.handtracking と com.oculus.permission.HAND_TRACKING"
+                    : "不問（コントローラ運用）");
 
             bool architectureOk = PlayerSettings.Android.targetArchitectures == AndroidArchitecture.ARM64;
             allSatisfied &= Line(report, architectureOk,

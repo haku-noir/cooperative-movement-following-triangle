@@ -275,6 +275,7 @@ namespace FollowingTriangle.Core
                 ? settings.NeckOffsetD / calibrationResult.eyeHeightMeters
                 : 0f;
             metadata.handVertexBone = settings.HandVertexBone.ToString();
+            metadata.vertexInputSource = settings.VertexInputSource.ToString();
 
             metadata.vertexSourceKind = environment.vertexSourceKind ?? "";
             metadata.sdkVersion = environment.sdkVersion ?? "";

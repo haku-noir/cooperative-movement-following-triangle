@@ -530,6 +530,7 @@ namespace FollowingTriangle.Runtime
                 neckOffsetD = settings.NeckOffsetD,
                 normalizedNeckOffset = profile.normalizedNeckOffset,
                 handVertexBone = settings.HandVertexBone.ToString(),
+                vertexInputSource = settings.VertexInputSource.ToString(),
                 recomputeNeckVertexOnPlayback = settings.RecomputeNeckVertexOnPlayback,
 
                 characteristicLengthA = calibrationA.characteristicLength,

@@ -52,6 +52,9 @@ namespace FollowingTriangle.Core
 
         public string handVertexBone = "";
 
+        /// <summary>手の頂点の入力源。A と B で揃っている必要がある。</summary>
+        public string vertexInputSource = "";
+
         // --- 取得環境（§1, §6.2）---
 
         public string vertexSourceKind = "";

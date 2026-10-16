@@ -34,8 +34,23 @@ namespace FollowingTriangle.Core
         private float neckOffsetD = 0.15f;
 
         [SerializeField]
-        [Tooltip("手の頂点に使うボーン。既定は中指 MCP（指の開閉で頂点が動きにくいため, §2.3）。")]
+        [Tooltip("手の頂点 V1 / V2 を何から取るか。\n" +
+                 "Controllers: 左右コントローラの追跡原点。処理負荷が小さく、" +
+                 "カメラ視野外でも追跡が続く（§7.1 の制約が緩む）。\n" +
+                 "HandTracking: 中指 MCP などのボーン（仕様書 §2.3 の既定）。\n" +
+                 "演者 A と被験者 B は必ず同じ入力源で測ること。")]
+        private VertexInputSource vertexInputSource = VertexInputSource.Controllers;
+
+        [SerializeField]
+        [Tooltip("手の頂点に使うボーン。既定は中指 MCP（指の開閉で頂点が動きにくいため, §2.3）。\n" +
+                 "Vertex Input Source が HandTracking のときだけ使われる。")]
         private HandVertexBone handVertexBone = HandVertexBone.MiddleMcp;
+
+        [SerializeField]
+        [Tooltip("コントローラ追跡原点から頂点までのオフセット [m]（コントローラ基準の局所座標）。\n" +
+                 "既定は 0。追跡原点をそのまま頂点にする（§2.1 の「手首または MCP」の範囲）。\n" +
+                 "中指 MCP 相当へ寄せたい場合に使うが、値は実測して決めること。")]
+        private Vector3 controllerVertexOffset = Vector3.zero;
 
         // ------------------------------------------------------------------
         // §4 提示仕様 / §9 パイロットで確定
@@ -153,6 +168,12 @@ namespace FollowingTriangle.Core
 
         public float NeckOffsetD => neckOffsetD;
         public HandVertexBone HandVertexBone => handVertexBone;
+
+        /// <summary>手の頂点の入力源（§2.3 からの変更点。CSV ヘッダに必ず出す）。</summary>
+        public VertexInputSource VertexInputSource => vertexInputSource;
+
+        /// <summary>コントローラ追跡原点から頂点までの局所オフセット [m]。既定 0。</summary>
+        public Vector3 ControllerVertexOffset => controllerVertexOffset;
         public float VertexSphereDiameter => vertexSphereDiameter;
         public float EdgeLineWidth => edgeLineWidth;
         public Color VertexColor => vertexColor;

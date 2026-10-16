@@ -91,6 +91,9 @@ namespace FollowingTriangle.Core
                 : 0f;
             metadata.handVertexBone = HandVertexBone.MiddleMcp.ToString();
 
+            // 合成刺激は入力源を持たない。実機の記録と混同しないよう明示する。
+            metadata.vertexInputSource = "SYNTHETIC";
+
             metadata.vertexSourceKind = nameof(SyntheticMotion);
             metadata.sdkVersion = "synthetic";
             metadata.unityVersion = Application.unityVersion;

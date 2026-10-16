@@ -89,6 +89,7 @@ namespace FollowingTriangle.Core
             Comment(builder, "neck_offset_d_m", h.neckOffsetD.ToString(PositionFormat, Invariant));
             Comment(builder, "neck_offset_d_over_h", h.normalizedNeckOffset.ToString("F6", Invariant));
             Comment(builder, "hand_vertex_bone", h.handVertexBone);
+            Comment(builder, "vertex_input_source", h.vertexInputSource);
             Comment(builder, "recompute_neck_vertex_on_playback",
                 h.recomputeNeckVertexOnPlayback ? "true" : "false");
 

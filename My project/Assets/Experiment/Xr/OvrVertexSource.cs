@@ -21,15 +21,36 @@ namespace FollowingTriangle.Xr
         [Tooltip("OVRCameraRig/TrackingSpace/CenterEyeAnchor。位置のみを V0 の算出に使う。")]
         private Transform centerEyeAnchor;
 
-        [Header("ハンドトラッキング")]
+        [Header("ハンドトラッキング (Vertex Input Source = HandTracking のとき)")]
         [SerializeField] private OVRHand leftHand;
         [SerializeField] private OVRSkeleton leftHandSkeleton;
         [SerializeField] private OVRHand rightHand;
         [SerializeField] private OVRSkeleton rightHandSkeleton;
 
-        public bool IsAvailable =>
-            settings != null && centerEyeAnchor != null
-            && leftHandSkeleton != null && rightHandSkeleton != null;
+        [Header("コントローラ (Vertex Input Source = Controllers のとき)")]
+        [SerializeField]
+        [Tooltip("OVRCameraRig/TrackingSpace/LeftHandAnchor。コントローラの追跡姿勢が入る。")]
+        private Transform leftControllerAnchor;
+
+        [SerializeField]
+        [Tooltip("OVRCameraRig/TrackingSpace/RightHandAnchor。")]
+        private Transform rightControllerAnchor;
+
+        /// <summary>設定が未設定でも落ちないよう、既定はハンドトラッキングとして扱う。</summary>
+        private VertexInputSource InputSource =>
+            settings != null ? settings.VertexInputSource : VertexInputSource.HandTracking;
+
+        public bool IsAvailable
+        {
+            get
+            {
+                if (settings == null || centerEyeAnchor == null) return false;
+
+                return InputSource == VertexInputSource.Controllers
+                    ? leftControllerAnchor != null && rightControllerAnchor != null
+                    : leftHandSkeleton != null && rightHandSkeleton != null;
+            }
+        }
 
         public string UnavailableReason { get; private set; } = string.Empty;
 
@@ -47,15 +68,15 @@ namespace FollowingTriangle.Xr
             // ここで直前値を保持したり外挿したりしてはならない。仕様書 §7.1 の趣旨は
             // 「低信頼区間を後処理で除外できるようにする」ことであり、
             // アプリ側で欠損を埋めると、その判断が後処理から見えなくなる。
-            if (!TryGetHandVertex(leftHandSkeleton, out var leftVertex))
+            if (!TryGetLeftVertex(out var leftVertex))
             {
-                UnavailableReason = DescribeHandFailure(leftHandSkeleton, leftHand, "左手");
+                UnavailableReason = DescribeLeftFailure();
                 return false;
             }
 
-            if (!TryGetHandVertex(rightHandSkeleton, out var rightVertex))
+            if (!TryGetRightVertex(out var rightVertex))
             {
-                UnavailableReason = DescribeHandFailure(rightHandSkeleton, rightHand, "右手");
+                UnavailableReason = DescribeRightFailure();
                 return false;
             }
 
@@ -80,11 +101,114 @@ namespace FollowingTriangle.Xr
                 v1 = leftVertex,
                 v2 = rightVertex,
 
-                leftHand = ReadHandState(leftHand),
-                rightHand = ReadHandState(rightHand),
+                leftHand = ReadLeftState(),
+                rightHand = ReadRightState(),
             };
 
             return true;
+        }
+
+        // ------------------------------------------------------------------
+        // 入力源ごとの頂点取得
+        // ------------------------------------------------------------------
+
+        private bool TryGetLeftVertex(out Vector3 position) =>
+            InputSource == VertexInputSource.Controllers
+                ? TryGetControllerVertex(leftControllerAnchor, OVRInput.Controller.LTouch, out position)
+                : TryGetHandVertex(leftHandSkeleton, out position);
+
+        private bool TryGetRightVertex(out Vector3 position) =>
+            InputSource == VertexInputSource.Controllers
+                ? TryGetControllerVertex(rightControllerAnchor, OVRInput.Controller.RTouch, out position)
+                : TryGetHandVertex(rightHandSkeleton, out position);
+
+        /// <summary>
+        /// コントローラの追跡姿勢から頂点を取る。
+        ///
+        /// アンカーは OVRCameraRig が OVRInput.GetLocalControllerPosition で毎フレーム
+        /// 更新しているので、.position はそのままワールド座標（§2.1 の要求どおり）。
+        ///
+        /// ハンドトラッキングと同じく、取れないフレームは直前値を保持も外挿もしない。
+        /// 欠損をアプリ側で埋めると、その判断が後処理から見えなくなる（§7.1）。
+        /// </summary>
+        private bool TryGetControllerVertex(
+            Transform anchor, OVRInput.Controller controller, out Vector3 position)
+        {
+            position = default;
+            if (anchor == null) return false;
+
+            if (!OVRInput.IsControllerConnected(controller)) return false;
+            if (!OVRInput.GetControllerPositionValid(controller)) return false;
+
+            // オフセットはコントローラ基準の局所座標で与える。既定は 0。
+            // 回転に追従させるため TransformPoint を使う（ワールドに足すのではない）。
+            position = anchor.TransformPoint(settings.ControllerVertexOffset);
+            return true;
+        }
+
+        // ------------------------------------------------------------------
+        // 入力源ごとのトラッキング状態
+        // ------------------------------------------------------------------
+
+        private HandTrackingState ReadLeftState() =>
+            InputSource == VertexInputSource.Controllers
+                ? ReadControllerState(OVRInput.Controller.LTouch)
+                : ReadHandState(leftHand);
+
+        private HandTrackingState ReadRightState() =>
+            InputSource == VertexInputSource.Controllers
+                ? ReadControllerState(OVRInput.Controller.RTouch)
+                : ReadHandState(rightHand);
+
+        /// <summary>
+        /// コントローラの追跡状態を、ハンドトラッキングと同じ列に載せる。
+        ///
+        /// 信頼度の粒度が違うことに注意（CSV ヘッダの vertex_input_source で区別できる）。
+        ///   ハンドトラッキング  Low / High の 2 段（ランタイムの推定信頼度）
+        ///   コントローラ        位置が有効か / 無効かの 2 値
+        /// High と Low を同じ列に出すが、コントローラでは「有効 = High」であり、
+        /// ハンドトラッキングの High と同じ意味ではない。
+        /// </summary>
+        private static HandTrackingState ReadControllerState(OVRInput.Controller controller)
+        {
+            if (!OVRInput.IsControllerConnected(controller)) return HandTrackingState.Untracked;
+
+            bool positionValid = OVRInput.GetControllerPositionValid(controller);
+
+            return new HandTrackingState
+            {
+                isTracked = positionValid,
+                confidence = positionValid ? HandConfidence.High : HandConfidence.Low,
+            };
+        }
+
+        // ------------------------------------------------------------------
+        // 原因の説明
+        // ------------------------------------------------------------------
+
+        private string DescribeLeftFailure() =>
+            InputSource == VertexInputSource.Controllers
+                ? DescribeControllerFailure(leftControllerAnchor, OVRInput.Controller.LTouch, "左")
+                : DescribeHandFailure(leftHandSkeleton, leftHand, "左手");
+
+        private string DescribeRightFailure() =>
+            InputSource == VertexInputSource.Controllers
+                ? DescribeControllerFailure(rightControllerAnchor, OVRInput.Controller.RTouch, "右")
+                : DescribeHandFailure(rightHandSkeleton, rightHand, "右手");
+
+        private static string DescribeControllerFailure(
+            Transform anchor, OVRInput.Controller controller, string label)
+        {
+            if (anchor == null) return $"{label}コントローラ: アンカーが未設定です";
+
+            if (!OVRInput.IsControllerConnected(controller))
+            {
+                return $"{label}コントローラが接続されていません。" +
+                       "電源を入れてペアリングを確認してください";
+            }
+
+            return $"{label}コントローラの位置が取れていません。" +
+                   "カメラの視野内に出してください（長く置いたままだと追跡が止まります）";
         }
 
         /// <summary>

@@ -275,8 +275,17 @@ namespace FollowingTriangle.Editor
             var leftAnchor = FindDeep(rig.transform, "LeftHandAnchor");
             var rightAnchor = FindDeep(rig.transform, "RightHandAnchor");
 
-            var leftHand = CreateHand(leftAnchor, "LeftHand", OvrHandTypeLeft, HandLeft);
-            var rightHand = CreateHand(rightAnchor, "RightHand", OvrHandTypeRight, HandRight);
+            // コントローラを使う設定なら、ハンドトラッキングの部品を作らない。
+            // OVRHand と OVRSkeleton は毎フレーム更新され、骨格の取得自体が
+            // 負荷の大きい処理なので、置いたままにすると負荷を落とす目的を果たせない。
+            bool useControllers = settings.VertexInputSource == VertexInputSource.Controllers;
+
+            var leftHand = useControllers
+                ? default
+                : CreateHand(leftAnchor, "LeftHand", OvrHandTypeLeft, HandLeft);
+            var rightHand = useControllers
+                ? default
+                : CreateHand(rightAnchor, "RightHand", OvrHandTypeRight, HandRight);
 
             var xrRuntimeObject = new GameObject("XR Runtime Config");
             var runtimeConfig = xrRuntimeObject.AddComponent<XrRuntimeConfig>();
@@ -291,7 +300,18 @@ namespace FollowingTriangle.Editor
             SceneBuildUtility.SetPrivateObjectField(ovrSource, "leftHandSkeleton", leftHand.skeleton);
             SceneBuildUtility.SetPrivateObjectField(ovrSource, "rightHand", rightHand.hand);
             SceneBuildUtility.SetPrivateObjectField(ovrSource, "rightHandSkeleton", rightHand.skeleton);
+
+            // コントローラの頂点はこのアンカーから取る。OVRCameraRig が
+            // OVRInput.GetLocalControllerPosition で毎フレーム更新している。
+            SceneBuildUtility.SetPrivateObjectField(ovrSource, "leftControllerAnchor", leftAnchor);
+            SceneBuildUtility.SetPrivateObjectField(ovrSource, "rightControllerAnchor", rightAnchor);
             vertexSource = ovrSource;
+
+            Debug.Log(
+                $"[DeviceSceneBuilder] 手の頂点の入力源: {settings.VertexInputSource}" +
+                (useControllers
+                    ? "（ハンドトラッキングの部品は作っていません）"
+                    : "（OVRHandPrefab を配置しました）"));
 
             var inputObject = new GameObject("Session Input (OVR Controller)");
             input = inputObject.AddComponent<OvrRecorderInput>();

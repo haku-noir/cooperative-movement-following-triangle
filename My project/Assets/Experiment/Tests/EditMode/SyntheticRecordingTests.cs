@@ -228,7 +228,10 @@ namespace FollowingTriangle.Tests
             var calibration = file.metadata.calibration;
 
             var p = SyntheticMotionParameters.Default;
-            float expectedLength = Mathf.Sqrt(p.armSpan * p.armSpan + p.armForward * p.armForward);
+
+            // 体格指標は首から手までの距離。下方向（armDrop）も含める。
+            float expectedLength = Mathf.Sqrt(
+                p.armSpan * p.armSpan + p.armForward * p.armForward + p.armDrop * p.armDrop);
 
             Assert.That(calibration.IsValid, Is.True);
             Assert.That(calibration.eyeHeightMeters, Is.EqualTo(p.eyeHeight).Within(1e-6f));

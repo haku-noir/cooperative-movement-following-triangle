@@ -22,6 +22,10 @@ namespace FollowingTriangle.Core
         [Tooltip("首頂点から手までの前方向の距離 [m]。真上から見て 3 点が一直線にならないために必要。")]
         public float armForward;
 
+        [Tooltip("首頂点から手までの下方向の距離 [m]。安静時に手が首より何 m 下にあるか。\n" +
+                 "0 にすると手が首と同じ高さになり、人間の姿勢ではなくなる。")]
+        public float armDrop;
+
         [Tooltip("頭部並進の振幅 [m]。")]
         public float headTranslationAmplitude;
 
@@ -60,6 +64,11 @@ namespace FollowingTriangle.Core
             neckOffsetD = 0.15f,
             armSpan = 0.40f,
             armForward = 0.20f,
+
+            // 実機で記録した被験者の基準姿勢では、手が首の 0.05-0.10 m 下にあった
+            // （首高 / 手幅 の比で 0.18-0.30）。0 にすると三角形が水平になり、
+            // 実在しない形の刺激になる。**§9 の暫定値。**
+            armDrop = 0.08f,
             headTranslationAmplitude = 0.15f,
             headTranslationFrequencyHz = 0.25f,
             headYawAmplitudeDegrees = 25f,
@@ -187,7 +196,8 @@ namespace FollowingTriangle.Core
         /// <summary>静止姿勢での首-手距離。キャリブレーションの L に一致する。</summary>
         public float RestCharacteristicLength =>
             Mathf.Sqrt(parameters.armSpan * parameters.armSpan
-                       + parameters.armForward * parameters.armForward);
+                       + parameters.armForward * parameters.armForward
+                       + parameters.armDrop * parameters.armDrop);
 
         public SyntheticMotion(SyntheticMotionParameters parameters, RecordingSchedule schedule)
         {
@@ -252,8 +262,16 @@ namespace FollowingTriangle.Core
             float leftLift = leftHandMoves ? lift : 0f;
             float rightLift = rightHandMoves ? -lift : 0f;
 
-            var leftOffset = new Vector3(-parameters.armSpan, leftLift, parameters.armForward);
-            var rightOffset = new Vector3(parameters.armSpan, rightLift, parameters.armForward);
+            // 手は安静時に首より armDrop だけ下にある。ここを 0 にすると
+            // 三角形が水平になり、実在しない姿勢の刺激になる（実際にそうなっていた）。
+            // 人の基準姿勢は首の 5-10 cm 下に手が来るので、形が合わず
+            // Registration の残差が首の高さのずれとして出る。
+            float rest = -parameters.armDrop;
+
+            var leftOffset = new Vector3(
+                -parameters.armSpan, rest + leftLift, parameters.armForward);
+            var rightOffset = new Vector3(
+                parameters.armSpan, rest + rightLift, parameters.armForward);
 
             return new BodyTriangleSample
             {

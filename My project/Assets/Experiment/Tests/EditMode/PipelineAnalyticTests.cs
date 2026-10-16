@@ -166,9 +166,12 @@ namespace FollowingTriangle.Tests
         {
             const float scale = 1.25f;
 
+            // 体格が一様に scale 倍の被験者。三角形の 3 方向すべてを同じ比で
+            // 伸ばさないと「一様に大きい」にならず、体格比がスケール係数に一致しない。
             var bodyB = SyntheticMotionParameters.Default;
             bodyB.armSpan *= scale;
             bodyB.armForward *= scale;
+            bodyB.armDrop *= scale;
             bodyB.headTranslationAmplitude *= scale;
             bodyB.handAmplitude *= scale;
 

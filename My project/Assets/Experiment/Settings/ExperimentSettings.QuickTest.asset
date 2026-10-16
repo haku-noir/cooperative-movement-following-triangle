@@ -18,10 +18,10 @@ MonoBehaviour:
   controllerVertexOffset: {x: 0, y: 0, z: 0}
   vertexSphereDiameter: 0.03
   edgeLineWidth: 0.01
-  showMidpointsSelf: 0
-  showMidpointsOther: 0
+  showMidpointsSelf: 1
+  showMidpointsOther: 1
   showMedialTriangleSelf: 1
-  showMedialTriangleOther: 0
+  showMedialTriangleOther: 1
   medialLineStyle: 0
   midpointSphereDiameter: 0.02
   medialLineWidth: 0.006
@@ -46,10 +46,10 @@ MonoBehaviour:
   recomputeNeckVertexOnPlayback: 1
   showOtherTriangleDuringBaseline: 0
   showProgressToParticipant: 0
-  useC1: 1
+  useC1: 0
   useC2: 0
   useC3: 1
-  syntheticStimulusVariant: 2
+  syntheticStimulusVariant: 0
   experiment2:
     varyNeckOffset: 1
     fillTriangle: 0

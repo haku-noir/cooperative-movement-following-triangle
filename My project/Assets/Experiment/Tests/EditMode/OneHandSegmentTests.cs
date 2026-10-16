@@ -47,31 +47,40 @@ namespace FollowingTriangle.Tests
         }
 
         /// <summary>
-        /// 区間中の手の上下変位の最大値（首頂点から見た相対位置）。静止していれば 0。
+        /// 区間中の手の上下の振れ幅（最大 - 最小）。静止していれば 0。
         ///
-        /// 1 点だけ見てはいけない。正弦波なのでその時刻にたまたま 0 を通ることがある。
+        /// 首からの相対位置の**絶対値**ではなく**振れ幅**を見る。安静時の手は
+        /// 首より armDrop だけ下にあるので、絶対値だと静止していても 0 にならない。
+        ///
+        /// 1 点だけ見てもいけない。正弦波なのでその時刻にたまたま 0 を通ることがある。
         /// 実際、手の周波数を半分にしたら区間の中央でちょうど cos が 0 になり、
         /// 「動いていない」と誤判定した。
         /// </summary>
-        private (float left, float right) MaxAbsHandLift(
+        private (float left, float right) HandVerticalRange(
             SyntheticStimulusVariant variant, string segmentId)
         {
             var motion = Motion(variant);
             var (start, duration) = SegmentSpan(segmentId);
 
             const float step = 1f / SampleRateHz;
-            float left = 0f, right = 0f;
+            float leftMin = float.MaxValue, leftMax = float.MinValue;
+            float rightMin = float.MaxValue, rightMax = float.MinValue;
 
             // 端は包絡線で振幅が落ちるので中央寄りだけを見る。
             for (float t = start + duration * 0.2f; t <= start + duration * 0.8f; t += step)
             {
                 var sample = motion.Sample(t, t);
 
-                left = Mathf.Max(left, Mathf.Abs(sample.v1.y - sample.v0.y));
-                right = Mathf.Max(right, Mathf.Abs(sample.v2.y - sample.v0.y));
+                float left = sample.v1.y - sample.v0.y;
+                float right = sample.v2.y - sample.v0.y;
+
+                leftMin = Mathf.Min(leftMin, left);
+                leftMax = Mathf.Max(leftMax, left);
+                rightMin = Mathf.Min(rightMin, right);
+                rightMax = Mathf.Max(rightMax, right);
             }
 
-            return (left, right);
+            return (leftMax - leftMin, rightMax - rightMin);
         }
 
         /// <summary>区間中の首頂点の左右方向の移動量の最大値。頭部が静止していれば 0。</summary>
@@ -98,7 +107,7 @@ namespace FollowingTriangle.Tests
         [Test]
         public void OneHandVariant_MovesOnlyTheRightHandInSegment4()
         {
-            var (left, right) = MaxAbsHandLift(
+            var (left, right) = HandVerticalRange(
                 SyntheticStimulusVariant.NarrowHandsOneHand, "segment_4");
 
             Assert.That(left, Is.EqualTo(0f).Within(1e-5f), "左手は動かない");
@@ -121,7 +130,7 @@ namespace FollowingTriangle.Tests
         [TestCase(SyntheticStimulusVariant.NarrowHands)]
         public void OtherVariants_StillMoveBothHandsInSegment4(SyntheticStimulusVariant variant)
         {
-            var (left, right) = MaxAbsHandLift(variant, "segment_4");
+            var (left, right) = HandVerticalRange(variant, "segment_4");
 
             Assert.That(left, Is.GreaterThan(0.01f), "左手も動く");
             Assert.That(right, Is.GreaterThan(0.01f), "右手も動く");
@@ -138,7 +147,7 @@ namespace FollowingTriangle.Tests
         [Test]
         public void OneHandVariant_StillMovesBothHandsInSegment3()
         {
-            var (left, right) = MaxAbsHandLift(
+            var (left, right) = HandVerticalRange(
                 SyntheticStimulusVariant.NarrowHandsOneHand, "segment_3");
 
             Assert.That(left, Is.GreaterThan(0.01f));
@@ -149,7 +158,7 @@ namespace FollowingTriangle.Tests
         public void OneHandVariant_StillKeepsHandsStillInSegment2()
         {
             // 区間 2 は並進のみ。手は身体に対して静止している。
-            var (left, right) = MaxAbsHandLift(
+            var (left, right) = HandVerticalRange(
                 SyntheticStimulusVariant.NarrowHandsOneHand, "segment_2");
 
             Assert.That(left, Is.EqualTo(0f).Within(1e-5f));
@@ -161,7 +170,7 @@ namespace FollowingTriangle.Tests
         {
             // 基準姿勢が動くと Registration の基準が汚染される（§5.3-1）。
             var variant = SyntheticStimulusVariant.NarrowHandsOneHand;
-            var (left, right) = MaxAbsHandLift(variant, RecordingSchedule.BaselinePhaseId);
+            var (left, right) = HandVerticalRange(variant, RecordingSchedule.BaselinePhaseId);
 
             Assert.That(left, Is.EqualTo(0f).Within(1e-5f));
             Assert.That(right, Is.EqualTo(0f).Within(1e-5f));

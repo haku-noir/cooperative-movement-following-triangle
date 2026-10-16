@@ -148,6 +148,115 @@ namespace FollowingTriangle.Tests
             }
         }
 
+        /// <summary>
+        /// 中点と中点三角形を on にしても C1 と C2 は同一のままであること。
+        ///
+        /// 中点まわりは**条件に依存してはいけない**。条件で変わってよいのは
+        /// 辺の有無だけで、ここが条件で変わると §0.2 の操作が壊れる。
+        /// </summary>
+        [Test]
+        public void C1AndC2_StayIdentical_EvenWithTheMedialDisplayOn()
+        {
+            foreach (string field in new[]
+                     {
+                         "showMidpointsSelf", "showMidpointsOther",
+                         "showMedialTriangleSelf", "showMedialTriangleOther",
+                     })
+            {
+                SettingsEditing.SetPrivateBool(settings, field, true);
+            }
+
+            foreach (var role in new[] { TriangleRole.Self, TriangleRole.Other })
+            {
+                var c1 = ConditionVisuals.For(Condition.C1, settings, role);
+                var c2 = ConditionVisuals.For(Condition.C2, settings, role);
+
+                Assert.That(c2, Is.EqualTo(c1), $"role = {role}");
+                Assert.That(c1.drawMedialTriangle, Is.True, "設定が効いている");
+            }
+        }
+
+        /// <summary>
+        /// 中点まわりは既定で off。仕様書 §4 にない表示要素なので、
+        /// 何もしなければ刺激が変わらないようにしておく。
+        /// </summary>
+        [Test]
+        public void MedialDisplay_IsOffByDefault()
+        {
+            Assert.That(settings.AnyMedialDisplayEnabled, Is.False);
+
+            foreach (Condition condition in System.Enum.GetValues(typeof(Condition)))
+            {
+                foreach (var role in new[] { TriangleRole.Self, TriangleRole.Other })
+                {
+                    var visuals = ConditionVisuals.For(condition, settings, role);
+                    Assert.That(visuals.drawMidpoints, Is.False);
+                    Assert.That(visuals.drawMedialTriangle, Is.False);
+                }
+            }
+        }
+
+        /// <summary>自己と相手で別々に切り替えられること（依頼どおり）。</summary>
+        [Test]
+        public void MedialDisplay_IsIndependentPerRole()
+        {
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true);
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleOther", false);
+
+            Assert.That(
+                ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self).drawMedialTriangle,
+                Is.True);
+            Assert.That(
+                ConditionVisuals.For(Condition.C1, settings, TriangleRole.Other).drawMedialTriangle,
+                Is.False);
+        }
+
+        /// <summary>中点の球は、中点三角形とは別に切り替えられること。</summary>
+        [Test]
+        public void Midpoints_AreIndependentOfTheMedialTriangle()
+        {
+            SettingsEditing.SetPrivateBool(settings, "showMidpointsSelf", true);
+
+            var visuals = ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self);
+
+            Assert.That(visuals.drawMidpoints, Is.True);
+            Assert.That(visuals.drawMedialTriangle, Is.False);
+        }
+
+        /// <summary>
+        /// 試行前（被験者番号の選択・キャリブレーション）は中点も描かない。
+        /// 教示より前に三角形の構造を見せない（辺を描かないのと同じ理由）。
+        /// </summary>
+        [Test]
+        public void SetupAppearance_NeverShowsTheMedialDisplay()
+        {
+            SettingsEditing.SetPrivateBool(settings, "showMidpointsSelf", true);
+            SettingsEditing.SetPrivateBool(settings, "showMedialTriangleSelf", true);
+
+            var setup = ConditionVisuals.ForSetup(settings, TriangleRole.Self);
+
+            Assert.That(setup.drawMidpoints, Is.False);
+            Assert.That(setup.drawMedialTriangle, Is.False);
+        }
+
+        [Test]
+        public void MedialLineStyle_DefaultsToDotted()
+        {
+            Assert.That(settings.MedialLineStyle, Is.EqualTo(MedialLineStyle.Dotted));
+            Assert.That(
+                ConditionVisuals.For(Condition.C1, settings, TriangleRole.Self).medialLineStyle,
+                Is.EqualTo(MedialLineStyle.Dotted));
+        }
+
+        /// <summary>中点は頂点より小さく、中点三角形の線は辺より細い（主従を分ける）。</summary>
+        [Test]
+        public void MedialMarks_AreSmallerThanThePrimaryMarks()
+        {
+            Assert.That(settings.MidpointSphereDiameter,
+                Is.LessThan(settings.VertexSphereDiameter));
+            Assert.That(settings.MedialLineWidth, Is.LessThan(settings.EdgeLineWidth));
+        }
+
         [Test]
         public void DefaultSettings_MatchSpecifiedProvisionalValues()
         {

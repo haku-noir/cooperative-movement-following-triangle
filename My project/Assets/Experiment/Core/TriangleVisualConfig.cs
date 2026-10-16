@@ -16,13 +16,37 @@ namespace FollowingTriangle.Core
         public Color edgeColor;
         public bool drawEdges;
 
+        // --- 中点と中点三角形（仕様書にない追加要素。既定は off）-------------
+        //
+        // 条件に依存させてはいけない。条件で変わってよいのは drawEdges だけで、
+        // ここが条件で変わると C1 と C2 の同一性が壊れる（§0.2）。
+
+        /// <summary>各辺の中点に球を描く。</summary>
+        public bool drawMidpoints;
+
+        /// <summary>中点を結ぶ三角形（上下反転・半分の大きさ）を描く。</summary>
+        public bool drawMedialTriangle;
+
+        public float midpointSphereDiameter;
+        public float medialLineWidth;
+        public MedialLineStyle medialLineStyle;
+        public float medialDashLength;
+        public float medialGapLength;
+
         public bool Equals(TriangleVisualConfig other)
         {
             return vertexSphereDiameter.Equals(other.vertexSphereDiameter)
                    && edgeLineWidth.Equals(other.edgeLineWidth)
                    && vertexColor.Equals(other.vertexColor)
                    && edgeColor.Equals(other.edgeColor)
-                   && drawEdges == other.drawEdges;
+                   && drawEdges == other.drawEdges
+                   && drawMidpoints == other.drawMidpoints
+                   && drawMedialTriangle == other.drawMedialTriangle
+                   && midpointSphereDiameter.Equals(other.midpointSphereDiameter)
+                   && medialLineWidth.Equals(other.medialLineWidth)
+                   && medialLineStyle == other.medialLineStyle
+                   && medialDashLength.Equals(other.medialDashLength)
+                   && medialGapLength.Equals(other.medialGapLength);
         }
 
         public override bool Equals(object obj) => obj is TriangleVisualConfig other && Equals(other);
@@ -36,13 +60,21 @@ namespace FollowingTriangle.Core
                 hash = (hash * 397) ^ vertexColor.GetHashCode();
                 hash = (hash * 397) ^ edgeColor.GetHashCode();
                 hash = (hash * 397) ^ drawEdges.GetHashCode();
+                hash = (hash * 397) ^ drawMidpoints.GetHashCode();
+                hash = (hash * 397) ^ drawMedialTriangle.GetHashCode();
+                hash = (hash * 397) ^ midpointSphereDiameter.GetHashCode();
+                hash = (hash * 397) ^ medialLineWidth.GetHashCode();
+                hash = (hash * 397) ^ medialLineStyle.GetHashCode();
+                hash = (hash * 397) ^ medialDashLength.GetHashCode();
+                hash = (hash * 397) ^ medialGapLength.GetHashCode();
                 return hash;
             }
         }
 
         public override string ToString() =>
             $"sphere={vertexSphereDiameter} edge={edgeLineWidth} " +
-            $"vertexColor={vertexColor} edgeColor={edgeColor} drawEdges={drawEdges}";
+            $"vertexColor={vertexColor} edgeColor={edgeColor} drawEdges={drawEdges} " +
+            $"midpoints={drawMidpoints} medial={drawMedialTriangle}/{medialLineStyle}";
     }
 
     /// <summary>
@@ -82,6 +114,16 @@ namespace FollowingTriangle.Core
                 edgeColor = color,
 
                 drawEdges = DrawsEdges(condition),
+
+                // 中点と中点三角形は**条件に依存しない**。役割ごとの設定をそのまま渡す。
+                // ここを条件で変えると C1 と C2 の同一性が壊れる（§0.2）。
+                drawMidpoints = settings.ShowMidpoints(role),
+                drawMedialTriangle = settings.ShowMedialTriangle(role),
+                midpointSphereDiameter = settings.MidpointSphereDiameter,
+                medialLineWidth = settings.MedialLineWidth,
+                medialLineStyle = settings.MedialLineStyle,
+                medialDashLength = settings.MedialDashLength,
+                medialGapLength = settings.MedialGapLength,
             };
         }
 
@@ -110,6 +152,15 @@ namespace FollowingTriangle.Core
                 vertexColor = color,
                 edgeColor = color,
                 drawEdges = false,
+
+                // 試行前は中点も描かない。教示より前に三角形の構造を見せない。
+                drawMidpoints = false,
+                drawMedialTriangle = false,
+                midpointSphereDiameter = settings.MidpointSphereDiameter,
+                medialLineWidth = settings.MedialLineWidth,
+                medialLineStyle = settings.MedialLineStyle,
+                medialDashLength = settings.MedialDashLength,
+                medialGapLength = settings.MedialGapLength,
             };
         }
     }

@@ -97,6 +97,7 @@ namespace FollowingTriangle.Core
                 h.followsSpecCounterbalance ? "1" : "0");
             Comment(builder, "distinguish_self_and_other_by_color",
                 h.distinguishSelfAndOtherByColor ? "1" : "0");
+            Comment(builder, "medial_display", h.medialDisplay);
             Comment(builder, "recompute_neck_vertex_on_playback",
                 h.recomputeNeckVertexOnPlayback ? "true" : "false");
 

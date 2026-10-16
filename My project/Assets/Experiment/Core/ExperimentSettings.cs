@@ -64,6 +64,49 @@ namespace FollowingTriangle.Core
         [Tooltip("辺の線幅 [m]。暫定 0.01 (§4.3)。C3 でのみ使用、自己・相手で共通。")]
         private float edgeLineWidth = 0.01f;
 
+        // ------------------------------------------------------------------
+        // 中点と中点三角形（仕様書にない追加要素）
+        // ------------------------------------------------------------------
+        [Header("中点と中点三角形 (仕様書 §4 にない追加要素。既定は off)")]
+        [SerializeField]
+        [Tooltip("自分の三角形の各辺に中点の球を描く。")]
+        private bool showMidpointsSelf = false;
+
+        [SerializeField]
+        [Tooltip("相手の三角形の各辺に中点の球を描く。")]
+        private bool showMidpointsOther = false;
+
+        [SerializeField]
+        [Tooltip("自分の中点三角形（上下反転・半分の大きさ）を描く。\n" +
+                 "**C1 / C2 で on にすると「頂点のみ」ではなくなり、\n" +
+                 "C1 が測ろうとしている『三角形という枠組みの有無』が崩れる（§0.2）。**")]
+        private bool showMedialTriangleSelf = false;
+
+        [SerializeField]
+        [Tooltip("相手の中点三角形を描く。")]
+        private bool showMedialTriangleOther = false;
+
+        [SerializeField]
+        [Tooltip("中点を結ぶ線の引き方。Dotted = 点線、Solid = 実線。\n" +
+                 "自他で分けていない。非対称の軸を増やさないため。")]
+        private MedialLineStyle medialLineStyle = MedialLineStyle.Dotted;
+
+        [SerializeField]
+        [Tooltip("中点の球の直径 [m]。頂点球 (0.03) より小さくして主従を分ける。")]
+        private float midpointSphereDiameter = 0.02f;
+
+        [SerializeField]
+        [Tooltip("中点を結ぶ線の幅 [m]。辺 (0.01) より細くして主従を分ける。")]
+        private float medialLineWidth = 0.006f;
+
+        [SerializeField]
+        [Tooltip("点線の、線の長さ [m]。")]
+        private float medialDashLength = 0.012f;
+
+        [SerializeField]
+        [Tooltip("点線の、隙間の長さ [m]。")]
+        private float medialGapLength = 0.008f;
+
         [SerializeField]
         [Tooltip("自己と相手を色で区別する。\n" +
                  "**仕様書 §4.2 は実験1で自他同色を求めており、色差は §0.3 で\n" +
@@ -252,6 +295,28 @@ namespace FollowingTriangle.Core
         /// 記録に残して後から判別できるようにする。
         /// </summary>
         public bool DistinguishSelfAndOtherByColor => distinguishSelfAndOtherByColor;
+
+        /// <summary>この役割で中点の球を描くか。</summary>
+        public bool ShowMidpoints(TriangleRole role) =>
+            role == TriangleRole.Self ? showMidpointsSelf : showMidpointsOther;
+
+        /// <summary>この役割で中点三角形を描くか。</summary>
+        public bool ShowMedialTriangle(TriangleRole role) =>
+            role == TriangleRole.Self ? showMedialTriangleSelf : showMedialTriangleOther;
+
+        public MedialLineStyle MedialLineStyle => medialLineStyle;
+        public float MidpointSphereDiameter => midpointSphereDiameter;
+        public float MedialLineWidth => medialLineWidth;
+        public float MedialDashLength => medialDashLength;
+        public float MedialGapLength => medialGapLength;
+
+        /// <summary>
+        /// 中点か中点三角形をどこかで使っているか。
+        /// **仕様書 §4 にない表示要素なので、使ったことを記録に残す。**
+        /// </summary>
+        public bool AnyMedialDisplayEnabled =>
+            showMidpointsSelf || showMidpointsOther
+            || showMedialTriangleSelf || showMedialTriangleOther;
         public float TargetDisplayFrequencyHz => targetDisplayFrequencyHz;
         public float BaselineHoldSeconds => baselineHoldSeconds;
         public float LeadInSeconds => leadInSeconds;

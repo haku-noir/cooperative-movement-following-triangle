@@ -556,6 +556,7 @@ namespace FollowingTriangle.Runtime
                 counterbalanceCycleLength = CounterbalanceDesign.CycleLength(
                     settings.EnabledConditions, StimulusCount),
                 distinguishSelfAndOtherByColor = settings.DistinguishSelfAndOtherByColor,
+                medialDisplay = DescribeMedialDisplay(settings),
                 followsSpecCounterbalance = CounterbalanceDesign.IsFullSpecDesign(
                     settings.EnabledConditions, StimulusCount),
                 conditionId = assignment.Condition.ToString(),
@@ -669,6 +670,25 @@ namespace FollowingTriangle.Runtime
         /// </summary>
         private static string TrackingUnavailableMessage(IVertexSource source) =>
             TrackingMessages.Unavailable(source?.UnavailableReason);
+
+
+        /// <summary>
+        /// 中点まわりの表示設定を 1 行にする。off なら "none"。
+        /// 仕様書 §4 にない表示要素なので、使ったかどうかを必ず残す。
+        /// </summary>
+        private static string DescribeMedialDisplay(ExperimentSettings settings)
+        {
+            if (!settings.AnyMedialDisplayEnabled) return "none";
+
+            var parts = new System.Collections.Generic.List<string>();
+            if (settings.ShowMidpoints(TriangleRole.Self)) parts.Add("midpoints_self");
+            if (settings.ShowMidpoints(TriangleRole.Other)) parts.Add("midpoints_other");
+            if (settings.ShowMedialTriangle(TriangleRole.Self)) parts.Add("medial_self");
+            if (settings.ShowMedialTriangle(TriangleRole.Other)) parts.Add("medial_other");
+            parts.Add(settings.MedialLineStyle.ToString());
+
+            return string.Join("/", parts);
+        }
 
     }
 }

@@ -96,6 +96,13 @@ namespace FollowingTriangle.Core
         /// </summary>
         public bool distinguishSelfAndOtherByColor;
 
+        /// <summary>
+        /// 中点か中点三角形を表示したか。
+        /// **仕様書 §4 は頂点と辺しか定義していない。** 表示要素の追加なので残す。
+        /// 内訳は midpoints_self / midpoints_other / medial_self / medial_other。
+        /// </summary>
+        public string medialDisplay = "";
+
         public string conditionId = "";
         public string stimulusId = "";
 

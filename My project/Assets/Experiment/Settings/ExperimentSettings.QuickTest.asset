@@ -40,9 +40,9 @@ MonoBehaviour:
   useC1: 1
   useC2: 0
   useC3: 1
-  syntheticStimulusVariant: 1
+  syntheticStimulusVariant: 2
   experiment2:
-    varyNeckOffset: 0
+    varyNeckOffset: 1
     fillTriangle: 0
     bidirectionalRealtime: 0
     usePassthrough: 0

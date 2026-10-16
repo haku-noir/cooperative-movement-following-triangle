@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using FollowingTriangle.Core;
 using UnityEngine;
 
@@ -29,6 +30,15 @@ namespace FollowingTriangle.Runtime
         private LineRenderer edgeRenderer;
         private Material vertexMaterial;
         private Material edgeMaterial;
+
+        // 中点の球と、中点三角形を描く線分。
+        // 点線は LineRenderer 1 本では表現できない（連続した折れ線しか描けない）ので、
+        // 線分ごとに LineRenderer を用意して使い回す。必要な本数は破線の分割数で変わる。
+        private Transform[] midpointSpheres;
+        private Transform medialRoot;
+        private readonly List<LineRenderer> medialSegments = new List<LineRenderer>();
+        private readonly List<Vector3> dashStarts = new List<Vector3>();
+        private readonly List<Vector3> dashEnds = new List<Vector3>();
         private TriangleVisualConfig config;
         private bool built;
         private bool configured;
@@ -65,6 +75,71 @@ namespace FollowingTriangle.Runtime
                 edgeRenderer.SetPosition(0, v0);
                 edgeRenderer.SetPosition(1, v1);
                 edgeRenderer.SetPosition(2, v2);
+            }
+
+            UpdateMedial(v0, v1, v2);
+        }
+
+        /// <summary>
+        /// 中点の球と中点三角形を更新する。
+        ///
+        /// 中点三角形は元の三角形に対して必ず上下反転・半分の大きさになる（幾何の性質）。
+        /// 2 つ重ねるとトライフォースの形になる。
+        /// </summary>
+        private void UpdateMedial(Vector3 v0, Vector3 v1, Vector3 v2)
+        {
+            if (!config.drawMidpoints && !config.drawMedialTriangle) return;
+
+            MedialTriangle.Midpoints(v0, v1, v2, out var m01, out var m12, out var m20);
+
+            if (config.drawMidpoints)
+            {
+                midpointSpheres[0].position = m01;
+                midpointSpheres[1].position = m12;
+                midpointSpheres[2].position = m20;
+            }
+
+            if (!config.drawMedialTriangle) return;
+
+            MedialTriangle.BuildSegments(
+                v0, v1, v2, config.medialLineStyle,
+                config.medialDashLength, config.medialGapLength,
+                dashStarts, dashEnds);
+
+            EnsureMedialSegments(dashStarts.Count);
+
+            for (int i = 0; i < medialSegments.Count; i++)
+            {
+                var segment = medialSegments[i];
+                bool used = i < dashStarts.Count;
+
+                // 使わない分は無効にするだけで消さない。破線の本数は辺の長さで
+                // 毎フレーム変わりうるので、作り直すとゴミが出続ける。
+                segment.enabled = used && visible;
+                if (!used) continue;
+
+                segment.SetPosition(0, dashStarts[i]);
+                segment.SetPosition(1, dashEnds[i]);
+            }
+        }
+
+        private void EnsureMedialSegments(int count)
+        {
+            while (medialSegments.Count < count)
+            {
+                var segmentObject = new GameObject($"Medial {medialSegments.Count}");
+                segmentObject.transform.SetParent(medialRoot, worldPositionStays: false);
+
+                var line = segmentObject.AddComponent<LineRenderer>();
+                line.useWorldSpace = true;
+                line.positionCount = 2;
+                line.numCapVertices = 0;
+                line.numCornerVertices = 0;
+                line.sharedMaterial = edgeMaterial;
+                line.widthMultiplier = config.medialLineWidth;
+                DisableShadows(line);
+
+                medialSegments.Add(line);
             }
         }
 
@@ -111,6 +186,28 @@ namespace FollowingTriangle.Runtime
 
                 vertexSpheres[i] = sphere.transform;
             }
+
+            // 中点の球。頂点と同じ作り方で、大きさだけ別に持つ。
+            midpointSpheres = new Transform[3];
+            for (int i = 0; i < 3; i++)
+            {
+                var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                sphere.name = $"M{i}";
+                sphere.transform.SetParent(transform, worldPositionStays: false);
+
+                var midCollider = sphere.GetComponent<Collider>();
+                if (midCollider != null) DestroySafely(midCollider);
+
+                var midRenderer = sphere.GetComponent<MeshRenderer>();
+                midRenderer.sharedMaterial = vertexMaterial;
+                DisableShadows(midRenderer);
+
+                midpointSpheres[i] = sphere.transform;
+            }
+
+            var medialObject = new GameObject("Medial Triangle");
+            medialObject.transform.SetParent(transform, worldPositionStays: false);
+            medialRoot = medialObject.transform;
 
             var edgeObject = new GameObject("Edges");
             edgeObject.transform.SetParent(transform, worldPositionStays: false);
@@ -163,7 +260,17 @@ namespace FollowingTriangle.Runtime
                 sphere.gameObject.SetActive(shouldBeVisible);
             }
 
+            foreach (var sphere in midpointSpheres)
+            {
+                sphere.gameObject.SetActive(shouldBeVisible && config.drawMidpoints);
+            }
+
             edgeRenderer.enabled = shouldBeVisible && config.drawEdges;
+
+            foreach (var segment in medialSegments)
+            {
+                segment.enabled = shouldBeVisible && config.drawMedialTriangle;
+            }
         }
 
         private void ApplyConfig()
@@ -178,10 +285,23 @@ namespace FollowingTriangle.Runtime
             SetColor(vertexMaterial, config.vertexColor);
             SetColor(edgeMaterial, config.edgeColor);
 
+            float midDiameter = config.midpointSphereDiameter;
+            foreach (var sphere in midpointSpheres)
+            {
+                sphere.localScale = new Vector3(midDiameter, midDiameter, midDiameter);
+                sphere.gameObject.SetActive(visible && config.drawMidpoints);
+            }
+
             edgeRenderer.widthMultiplier = config.edgeLineWidth;
 
             // 非表示のときに辺だけ復活させない。Configure は表示状態を変えない。
             edgeRenderer.enabled = visible && config.drawEdges;
+
+            foreach (var segment in medialSegments)
+            {
+                segment.widthMultiplier = config.medialLineWidth;
+                segment.enabled = visible && config.drawMedialTriangle;
+            }
         }
 
         private static void SetColor(Material material, Color color)

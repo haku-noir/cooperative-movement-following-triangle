@@ -63,6 +63,8 @@ namespace FollowingTriangle.Runtime
         public bool IsAvailable => settings != null && headProxy != null
                                    && leftHandProxy != null && rightHandProxy != null;
 
+        public string UnavailableReason { get; private set; } = string.Empty;
+
         private void Awake()
         {
             headProxy = EnsureProxy(headProxy, "HeadProxy", DefaultHeadPosition);
@@ -95,8 +97,12 @@ namespace FollowingTriangle.Runtime
             if (!IsAvailable)
             {
                 sample = default;
+                UnavailableReason = "モック入力の配線が未設定です" +
+                    " (ExperimentSettings / Head / Left Hand / Right Hand のいずれか)";
                 return false;
             }
+
+            UnavailableReason = string.Empty;
 
             Vector3 headPosition = headProxy.position;
 

@@ -109,7 +109,7 @@ namespace FollowingTriangle.Runtime
             if (!vertexSource.TryGetSample(out var sample))
             {
                 UpdatePerformerTriangle(hasSample: false, sample);
-                SetWarning("トラッキングが取得できていません");
+                SetWarning(TrackingUnavailableMessage(vertexSource));
                 return;
             }
 
@@ -375,5 +375,13 @@ namespace FollowingTriangle.Runtime
         {
             if (hud != null) hud.SetWarning(message);
         }
+
+        /// <summary>
+        /// トラッキングが取れない理由を供給元から受け取って文言にする。
+        /// 供給元が理由を持たない場合は従来どおりの一般的な文言になる。
+        /// </summary>
+        private static string TrackingUnavailableMessage(IVertexSource source) =>
+            TrackingMessages.Unavailable(source?.UnavailableReason);
+
     }
 }

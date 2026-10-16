@@ -17,5 +17,16 @@ namespace FollowingTriangle.Core
 
         /// <summary>現在のサンプルを取得する。取得できない場合は false を返し、sample は未定義。</summary>
         bool TryGetSample(out BodyTriangleSample sample);
+
+        /// <summary>
+        /// 直前の <see cref="TryGetSample"/> が false を返した理由。取得できていれば空文字列。
+        ///
+        /// これを持たせる理由：取得できない原因は「コントローラを握っている」
+        /// 「Link のハンドトラッキングが無効」「手が視野外」「参照の配線漏れ」など
+        /// 複数あり、HMD をかぶっている人にしか症状が見えない。原因を区別せずに
+        /// 「取得できていません」とだけ出すと、実機を見られない者には切り分けができない。
+        /// 文言は HUD にそのまま出すので日本語で返す。
+        /// </summary>
+        string UnavailableReason { get; }
     }
 }

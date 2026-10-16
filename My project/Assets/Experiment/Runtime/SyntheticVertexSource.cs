@@ -58,6 +58,8 @@ namespace FollowingTriangle.Runtime
 
         public bool IsAvailable => settings != null;
 
+        public string UnavailableReason { get; private set; } = string.Empty;
+
         private void Awake()
         {
             if (settings == null)
@@ -76,7 +78,14 @@ namespace FollowingTriangle.Runtime
         public bool TryGetSample(out BodyTriangleSample sample)
         {
             sample = default;
-            if (motion == null) return false;
+
+            if (motion == null)
+            {
+                UnavailableReason = "合成運動が設定されていません";
+                return false;
+            }
+
+            UnavailableReason = string.Empty;
 
             double now = Time.timeAsDouble;
             double elapsed = useTimeSinceStart ? now - clockOrigin : now;

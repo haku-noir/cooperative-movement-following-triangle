@@ -84,6 +84,7 @@ REBOCAP・合成（Tポーズ／正弦波／足踏み）・録画ファイル入
 
 生CSVの四元数は受信した順のままです。末尾に `callback_thread_id` を追加しています。
 録画には開始前の静止区間も保存します。再生時刻0は `recording_motion_start_tp_ms` で示す動作開始で、開始姿勢は別途メタデータに保存します。
+試行の最初の表示が直前の受信フレームを使用する場合に備え、そのフレームも先頭に保存します。描画ログから参照できない受信フレームを作らないためです。
 再生用5頂点は録画側の骨格と四元数解釈、現在の共通頂点定義から再計算し、`tp_ms` の間で線形補間します。
 重複・逆行する `tp_ms` は元データを保持したまま再生を拒否します。
 
@@ -99,5 +100,9 @@ REBOCAP・合成（Tポーズ／正弦波／足踏み）・録画ファイル入
 - `Full Body Follow > Validate Basic Project Settings`：Windows/OpenXR/Input System の検査。
 - `Full Body Follow > Build Windows x64 Player`：`Builds/Windows/FullBodyFollow.exe`。
 - `Full Body Follow > One Minute Check (record then follow)`：モックの統合確認。
+- PowerShell `./Tools/Validate.ps1`：EditMode テスト→統合確認→Windowsビルドを順に実行。
+- Python `python ./Tools/audit_smoke_logs.py`：直近のモック確認の生ログ・描画ログ・補間・表示状態を照合。
+
+2026-10-28 の検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
 
 `Library`、`Logs`、`Builds` と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。

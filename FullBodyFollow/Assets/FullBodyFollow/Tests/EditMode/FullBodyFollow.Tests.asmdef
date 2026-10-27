@@ -1,0 +1,6 @@
+{
+  "name":"FullBodyFollow.Tests",
+  "references":["FullBodyFollow.Runtime", "Rebocap.Vendor"],
+  "includePlatforms":["Editor"],
+  "optionalUnityReferences":["TestAssemblies"]
+}

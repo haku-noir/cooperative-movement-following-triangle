@@ -1,0 +1,5 @@
+{
+  "name": "FullBodyFollow.Runtime",
+  "references": ["Unity.InputSystem", "Unity.XR.Management", "Unity.XR.OpenXR", "Rebocap.Vendor"],
+  "autoReferenced": true
+}

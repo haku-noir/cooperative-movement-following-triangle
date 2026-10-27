@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace FullBodyFollow
+{
+    public enum SessionPhase { Setup, Aligning, RecordingBaseline, RecordingReady, Recording, TrialBaseline, Countdown, Following, Preview, Diagnostics }
+    public sealed class SessionEngine : IDisposable
+    {
+        public readonly AppConfig Config;
+        public readonly SessionClock Clock;
+        public IPoseSource Source {get;private set;}
+        public SessionPhase Phase {get;private set;}
+        public RoomTransform Room {get;private set;}
+        public bool Aligned {get;private set;}
+        public Baseline AlignmentBaseline {get;private set;}
+        public string AlignmentMethod {get;private set;}="unassigned";
+        public bool Registered {get;private set;}
+        public RawFrame Latest {get;private set;}
+        public JointPose LatestPose {get;private set;}
+        public Vector3[] Self {get;private set;}=new Vector3[5];
+        public Vector3[] Other {get;private set;}=new Vector3[5];
+        public Vector3 HeadDelta {get;private set;}
+        public bool HeadWarning {get;private set;}
+        public string Warning {get;private set;}="";
+        public string LastSavedDirectory {get;private set;}="";
+        public double PlaybackTime {get;private set;}
+        public double BaselineElapsed {get;private set;}
+        public double ReceiveHz {get;private set;}
+        public bool Active=>writer!=null;
+        public bool Busy=>Active || Phase==SessionPhase.Aligning;
+        public bool SelfShown=>LatestPose!=null;
+        public bool OtherShown=>Phase==SessionPhase.Following;
+        public readonly List<EventRecord> History=new List<EventRecord>();
+        private readonly string root;
+        private SessionWriter writer;
+        private BaselineAccumulator baseline;
+        private double baselineStart,countdownEnd,playStart,clipStart,clipEnd;
+        private Recording leader;
+        private Playback playback;
+        private RoomTransform placement;
+        private readonly List<RawFrame> pending=new List<RawFrame>();
+        private readonly List<SourceNotice> notices=new List<SourceNotice>();
+        private bool headWarned,finishedPlayback;
+        private float nearClip;
+        public SessionEngine(AppConfig config,SessionClock clock,string outputRoot,float cameraNearClip)
+        {Config=config;Clock=clock;root=outputRoot;nearClip=cameraNearClip;}
+        public void Connect(IPoseSource source)
+        {
+            RequireIdle();Source?.Dispose();Source=null;Latest=null;LatestPose=null;Aligned=false;Registered=false;
+            source.Start();Source=source;Event("connected",Config.input.ToString());
+        }
+        public void Disconnect()
+        {
+            if(Active){writer.Invalidate("operator_disconnect",Clock.Now);Stop();}
+            Source?.Dispose();Source=null;Aligned=false;Registered=false;Latest=null;LatestPose=null;Phase=SessionPhase.Setup;
+            Event("disconnected","operator");
+        }
+        public void SetRegistrationResult(int result)
+        {
+            RequireIdle();Registered=result==0;Event("skeleton_registration",result.ToString());
+            if(!Registered)throw new InvalidOperationException("Skeleton registration returned "+result);
+        }
+        public void SetManualAlignment(RoomTransform transform)
+        {
+            RejectActiveAlignment();PoseMath.RequireFinite(transform.translation);
+            if(transform.translation.y!=0 || !float.IsFinite(transform.yawDegrees))throw new ArgumentException("Alignment uses horizontal translation and yaw only.");
+            Room=transform;Aligned=true;AlignmentMethod="manual_horizontal";AlignmentBaseline=null;Event("room_alignment",JsonUtility.ToJson(transform));
+        }
+        public void BeginAlignment(bool hmdValid)
+        {
+            RejectActiveAlignment();RequireSource();
+            if(!hmdValid)throw new InvalidOperationException("A valid HMD/camera pose is required for automatic alignment.");
+            BeginBaseline(SessionPhase.Aligning);Aligned=false;
+        }
+        private void RejectActiveAlignment()
+        {
+            if(Active){writer.Invalidate("alignment_requested_during_session",Clock.Now);throw new InvalidOperationException("Stop the session before realigning; session marked invalid.");}
+        }
+        private void RequireIdle(){if(Busy)throw new InvalidOperationException("Stop the active session first.");}
+        private void RequireSource(){if(Source==null || !Source.Connected || LatestPose==null)throw new InvalidOperationException("Connect and receive valid poses first.");}
+        private void RequireReady(bool following)
+        {
+            RequireIdle();RequireSource();Config.skeleton.Validate();
+            if(!Aligned)throw new InvalidOperationException("Complete room alignment first.");
+            if(Config.input==InputKind.Rebocap)
+            {
+                Config.client.Validate();
+                if(Config.skeleton.mockOnly || !Config.convention.hardwareVerified || !Registered || !Config.registrationVerified)
+                    throw new InvalidOperationException("Real sessions require measured skeleton, verified pose convention, and verified skeleton registration. Use diagnostics for initial hardware checks.");
+            }
+            if(following && string.IsNullOrWhiteSpace(Config.participantId))throw new InvalidOperationException("Enter participant ID.");
+            if(!following && string.IsNullOrWhiteSpace(Config.performerId))throw new InvalidOperationException("Enter performer ID.");
+        }
+        public void BeginRecording()
+        {
+            RequireReady(false);string id=SafeId(Config.performerId)+"_"+UniqueTime();
+            CreateWriter(Path.Combine(root,"recordings",id),"recording",id);
+            BeginBaseline(SessionPhase.RecordingBaseline);Event("recording_baseline_start","{}");
+        }
+        public void StartMotion()
+        {
+            if(Phase!=SessionPhase.RecordingReady)throw new InvalidOperationException("Wait for the three-second recording baseline.");
+            Phase=SessionPhase.Recording;writer.Metadata.recording_motion_start_tp_ms=Latest.tpMs;
+            if(Source is SyntheticSource synthetic)synthetic.Static=false;
+            writer.Metadata.playback_start_session_s=Clock.Now;writer.SaveMetadata();Event("recording_start","{}");
+        }
+        public void BeginFollowing(string directory,double start,double end)
+        {
+            RequireReady(true);var loaded=Recording.Load(directory);var prepared=new Playback(loaded,Config.vertices);
+            if(!loaded.meta.completed || !loaded.meta.trial_valid)throw new InvalidOperationException("Recording is incomplete/invalid. Inspect its logs before use.");
+            if(Config.input==InputKind.Rebocap && (loaded.meta.settings.skeleton.mockOnly || loaded.meta.input_source!="Rebocap"))throw new InvalidOperationException("Synthetic/file recordings are only for editor validation.");
+            if(!double.IsFinite(start) || !double.IsFinite(end) || start<0 || end<=start || end>prepared.Duration+.0001)throw new ArgumentException("Clip must be within the recorded motion interval.");
+            leader=loaded;playback=prepared;clipStart=start;clipEnd=Math.Min(end,prepared.Duration);
+            CreateWriter(Path.Combine(root,"trials",SafeId(Config.participantId)+"_"+Config.trialIndex+"_"+UniqueTime()),"trial",leader.meta.recording_id);
+            writer.Metadata.leader_skeleton=JsonCopy.Of(leader.meta.settings.skeleton);writer.Metadata.leader_convention=JsonCopy.Of(leader.meta.settings.convention);
+            writer.Metadata.leader_room_transform=leader.meta.room_transform;writer.Metadata.leader_start_baseline=JsonCopy.Of(leader.meta.start_baseline);
+            writer.Metadata.clip_start_s=clipStart;writer.Metadata.clip_end_s=clipEnd;writer.SaveMetadata();
+            PlaybackTime=0;Other=new Vector3[5];BeginBaseline(SessionPhase.TrialBaseline);Event("trial_baseline_start","{}");
+        }
+        public void BeginDiagnostics()
+        {
+            RequireIdle();if(Source==null || !Source.Connected)throw new InvalidOperationException("Connect first.");
+            CreateWriter(Path.Combine(root,"diagnostics",UniqueTime()),"diagnostic","");
+            writer.Invalidate("diagnostic_only",Clock.Now);Phase=SessionPhase.Diagnostics;
+        }
+        public void Preview(){RequireIdle();Phase=SessionPhase.Preview;}
+        private void CreateWriter(string directory,string kind,string recordingId)
+        {
+            var meta=new SessionMetadata {kind=kind,recording_id=recordingId,participant_id=Config.participantId,performer_id=Config.performerId,
+                trial_index=Config.trialIndex,started_utc=DateTime.UtcNow.ToString("O"),unity_version=Application.unityVersion,
+                input_source=Config.input.ToString(),performer_wears_hmd=Config.performerWearsHmd,settings=JsonCopy.Of(Config),
+                room_transform=Room,room_alignment_baseline=AlignmentBaseline==null?null:JsonCopy.Of(AlignmentBaseline),
+                room_alignment_method=AlignmentMethod,registration_axes=Config.registrationAxes,camera_near_clip=nearClip};
+            writer=new SessionWriter(directory,meta);LastSavedDirectory=directory;
+            foreach(var e in History)writer.Event(e.time_s,e.type,e.data);
+        }
+        private static string UniqueTime()=>DateTime.UtcNow.ToString("yyyyMMddTHHmmssfff")+"_"+Guid.NewGuid().ToString("N").Substring(0,8);
+        private static string SafeId(string id)
+        {
+            if(string.IsNullOrWhiteSpace(id) || id.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || id=="." || id=="..")throw new ArgumentException("ID must be a nonempty filename-safe value.");
+            return id.Trim();
+        }
+        private void BeginBaseline(SessionPhase phase)
+        {
+            Phase=phase;baseline=new BaselineAccumulator();baselineStart=Clock.Now;BaselineElapsed=0;
+            if(Source is SyntheticSource synthetic)synthetic.Static=true;
+        }
+        public void Tick(double now,Vector3 hmd,Quaternion hmdRotation,bool hmdValid)
+        {
+            if(Source==null)return;Source.Tick(now);pending.Clear();notices.Clear();Source.Drain(pending,notices);
+            foreach(var f in pending)Receive(f,hmd,hmdRotation,hmdValid);
+            foreach(var n in notices)
+            {
+                EventAt(n.time,n.reason,"{}");Warning=n.reason;
+                if(n.reason!="file_input_completed")writer?.Invalidate(n.reason,n.time);
+            }
+            if(Phase==SessionPhase.Countdown && now>=countdownEnd)
+            {
+                Phase=SessionPhase.Following;playStart=now;writer.Metadata.playback_start_session_s=now;writer.SaveMetadata();Event("trial_start","{}");
+                if(Source is SyntheticSource synthetic)synthetic.Static=false;
+            }
+            if(Phase==SessionPhase.Following)
+            {
+                PlaybackTime=Math.Min(now-playStart,clipEnd-clipStart);Other=playback.Sample(clipStart+PlaybackTime,placement);
+                finishedPlayback=now-playStart>=clipEnd-clipStart;
+            }
+            if(LatestPose!=null && hmdValid)
+            {
+                HeadDelta=hmd-Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset);
+                HeadWarning=HeadDelta.magnitude>Config.headWarningThreshold;
+                if(HeadWarning!=headWarned){Event(HeadWarning?"head_warning":"head_warning_cleared",JsonUtility.ToJson(HeadDelta));headWarned=HeadWarning;}
+            }
+            else{HeadWarning=false;HeadDelta=Vector3.zero;}
+            if(Latest!=null && now-Latest.recvTime>1)Warning="No recent REBOCAP frames (over one second).";
+        }
+        private void Receive(RawFrame f,Vector3 hmd,Quaternion hmdRotation,bool hmdValid)
+        {
+            if(Latest!=null)
+            {
+                double dt=f.recvTime-Latest.recvTime;if(dt>0)ReceiveHz=1/dt;
+                if(Vector3.Distance(f.trans,Latest.trans)>=Config.discontinuityThreshold)
+                {EventAt(f.recvTime,"discontinuity",JsonUtility.ToJson(f.trans));writer?.Invalidate("discontinuity",f.recvTime);Warning="REBOCAP position discontinuity.";}
+                if(f.tpMs<=Latest.tpMs){EventAt(f.recvTime,"nonmonotonic_timestamp",f.tpMs.ToString());writer?.Invalidate("nonmonotonic_timestamp",f.recvTime);}
+            }
+            Latest=f;
+            try{LatestPose=PoseMath.Forward(f,Config.skeleton,Config.convention);Self=PoseMath.Vertices(LatestPose,Config.vertices,Room);}
+            catch(Exception e)
+            {
+                writer?.Frame(f,new[]{Vector3.positiveInfinity,Vector3.positiveInfinity,Vector3.positiveInfinity,Vector3.positiveInfinity,Vector3.positiveInfinity});
+                writer?.Invalidate("invalid_pose",f.recvTime);LatestPose=null;Warning=e.Message;EventAt(f.recvTime,"invalid_pose",e.Message);return;
+            }
+            writer?.Frame(f,Self);
+            if(Phase!=SessionPhase.Aligning && Phase!=SessionPhase.RecordingBaseline && Phase!=SessionPhase.TrialBaseline)return;
+            if(f.recvTime<baselineStart)return;
+            if(Phase==SessionPhase.Aligning && !hmdValid){Warning="HMD tracking unavailable during alignment.";return;}
+            baseline.Add(f.recvTime,LatestPose,hmd,hmdRotation,Config.eyeOffset,Phase==SessionPhase.Aligning?default:Room);
+            BaselineElapsed=f.recvTime-baselineStart;
+            if(BaselineElapsed<3.02 || baseline.Count<2)return;
+            var b=baseline.Finish();
+            if(Phase==SessionPhase.Aligning)
+            {
+                Room=PoseMath.Align(b.head,b.headYaw,b.hmdPosition,b.hmdYaw);AlignmentBaseline=b;Aligned=true;AlignmentMethod="hmd_three_second_mean";
+                Event("room_alignment",JsonUtility.ToJson(new AlignmentEvent {transform=Room,baseline=b}));Phase=SessionPhase.Setup;
+                if(Source is SyntheticSource synthetic)synthetic.Static=false;
+            }
+            else
+            {
+                writer.Metadata.start_baseline=b;writer.SaveMetadata();Event("baseline_complete",JsonUtility.ToJson(b));
+                if(Phase==SessionPhase.RecordingBaseline)Phase=SessionPhase.RecordingReady;
+                else
+                {
+                    placement=Config.placement==PlacementMode.Room?default:PoseMath.Align(leader.meta.start_baseline.pelvis,leader.meta.start_baseline.pelvisYaw,b.pelvis,b.pelvisYaw);
+                    writer.Metadata.placement_transform=placement;writer.SaveMetadata();countdownEnd=Clock.Now+Config.countdownSeconds;Phase=SessionPhase.Countdown;
+                }
+            }
+        }
+        [Serializable] private sealed class AlignmentEvent {public RoomTransform transform;public Baseline baseline;}
+        public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid)
+        {
+            if(writer==null)return;
+            if(writer.Metadata.kind!="recording" || Config.performerWearsHmd)
+                writer.Render(new RenderFrame {time=time,hmdPosition=hmd,hmdRotation=rotation,hmdValid=hmdValid,
+                    playbackTime=PlaybackTime,self=(Vector3[])Self.Clone(),other=(Vector3[])Other.Clone(),sourceIndex=Latest?.index??-1,
+                    headDelta=HeadDelta,displayRevision=Config.display.revision,selfShown=SelfShown,otherShown=OtherShown});
+            if(finishedPlayback){finishedPlayback=false;Stop();}
+        }
+        public void ChangeDisplay(Action<DisplayState> change)
+        {
+            change(Config.display);Event("display_changed",JsonUtility.ToJson(new VisualEvent{state=Config.display,appearance=Config.appearance}));
+        }
+        public void ChangeColor(bool other,Color color)
+        {
+            if(other)Config.appearance.otherColor=color;else Config.appearance.selfColor=color;
+            Config.display.revision++;Event("color_changed",JsonUtility.ToJson(new VisualEvent{state=Config.display,appearance=Config.appearance}));
+        }
+        public void AppearanceChanged(){Config.display.revision++;Event("appearance_changed",JsonUtility.ToJson(new VisualEvent{state=Config.display,appearance=Config.appearance}));}
+        [Serializable] private sealed class VisualEvent {public DisplayState state;public Appearance appearance;}
+        public void Mark(string label)
+        {
+            if(writer==null)throw new InvalidOperationException("Start a session before adding markers.");
+            var marker=new Marker {time_s=Clock.Now,label=label};writer.Metadata.markers.Add(marker);Event("marker",JsonUtility.ToJson(marker));writer.SaveMetadata();
+        }
+        public void Stop()
+        {
+            if(writer!=null)
+            {
+                if(Phase==SessionPhase.RecordingBaseline || Phase==SessionPhase.RecordingReady || Phase==SessionPhase.TrialBaseline || Phase==SessionPhase.Countdown)
+                    writer.Invalidate("stopped_before_motion",Clock.Now);
+                writer.Finish(Clock.Now);writer=null;
+            }
+            Phase=SessionPhase.Setup;finishedPlayback=false;if(Source is SyntheticSource synthetic)synthetic.Static=false;
+        }
+        private void Event(string type,string data)=>EventAt(Clock.Now,type,data);
+        private void EventAt(double time,string type,string data)
+        {
+            // Keep event payload valid JSON even for plain diagnostic strings.
+            if(string.IsNullOrEmpty(data) || (data[0]!='{' && data[0]!='['))data=JsonUtility.ToJson(new EventRecord{data=data});
+            History.Add(new EventRecord{time_s=time,type=type,data=data});writer?.Event(time,type,data);
+        }
+        public void Dispose(){Stop();Source?.Dispose();Source=null;}
+    }
+}

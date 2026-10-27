@@ -1,3 +1,4 @@
 # Local experiment data, including identifying metadata.
 /recordings/
 /trials/
+/diagnostics/

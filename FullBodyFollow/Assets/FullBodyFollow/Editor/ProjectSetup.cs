@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using UnityEditor;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
@@ -17,11 +18,20 @@ namespace FullBodyFollow.Editor
         [MenuItem("Full Body Follow/Apply Basic Project Settings")]
         public static void Configure()
         {
+            // Batch-created empty projects lack the local search index until the first GUI setup.
+            // Supply the standard asset index so Unity Search does not throw on entering Play mode.
+            Directory.CreateDirectory("UserSettings");
+            if(!File.Exists("UserSettings/Search.index"))
+                File.WriteAllText("UserSettings/Search.index", "{\"name\":\"Assets\",\"roots\":[\"Assets\"],\"includes\":[],\"excludes\":[],\"options\":{\"types\":true,\"properties\":true,\"extended\":false,\"dependencies\":true},\"baseScore\":999}");
             if (!EditorUserBuildSettings.SwitchActiveBuildTarget(
                     BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
                 throw new InvalidOperationException("Could not select Windows x64.");
 
             PlayerSettings.productName = "FullBodyFollow";
+            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 900;
             PlayerSettings.runInBackground = true;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64,
@@ -53,7 +63,8 @@ namespace FullBodyFollow.Editor
             if (!settings.HasManagerSettingsForBuildTarget(BuildTargetGroup.Standalone))
                 settings.CreateDefaultManagerSettingsForBuildTarget(BuildTargetGroup.Standalone);
             var general = settings.SettingsForBuildTarget(BuildTargetGroup.Standalone);
-            general.InitManagerOnStart = true;
+            // Runtime HeadView initializes XR for device scenes; editor mock scenes never start XR.
+            general.InitManagerOnStart = false;
             if (!XRPackageMetadataStore.AssignLoader(general.Manager,
                     typeof(OpenXRLoader).FullName, BuildTargetGroup.Standalone))
                 throw new InvalidOperationException("Could not enable the OpenXR loader.");
@@ -71,7 +82,7 @@ namespace FullBodyFollow.Editor
             var general = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(
                 BuildTargetGroup.Standalone);
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
-                general == null || !general.InitManagerOnStart || general.Manager == null ||
+                general == null || general.InitManagerOnStart || general.Manager == null ||
                 general.Manager.activeLoaders.Count != 1 ||
                 !(general.Manager.activeLoaders[0] is OpenXRLoader))
                 throw new InvalidOperationException("Expected Windows x64 with only OpenXR enabled.");

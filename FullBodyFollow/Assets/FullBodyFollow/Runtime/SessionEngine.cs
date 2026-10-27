@@ -82,7 +82,7 @@ namespace FullBodyFollow
         private void RequireSource(){if(Source==null || !Source.Connected || LatestPose==null)throw new InvalidOperationException("Connect and receive valid poses first.");}
         private void RequireReady(bool following)
         {
-            RequireIdle();RequireSource();Config.skeleton.Validate();
+            RequireIdle();RequireSource();Config.ValidateSettings();Config.skeleton.Validate();
             if(!Aligned)throw new InvalidOperationException("Complete room alignment first.");
             if(Config.input==InputKind.Rebocap)
             {
@@ -166,6 +166,11 @@ namespace FullBodyFollow
                 PlaybackTime=Math.Min(now-playStart,clipEnd-clipStart);Other=playback.Sample(clipStart+PlaybackTime,placement);
                 finishedPlayback=now-playStart>=clipEnd-clipStart;
             }
+            UpdateHeadDelta(hmd,hmdValid);
+            if(Latest!=null && now-Latest.recvTime>1)Warning="No recent REBOCAP frames (over one second).";
+        }
+        private void UpdateHeadDelta(Vector3 hmd,bool hmdValid)
+        {
             if(LatestPose!=null && hmdValid)
             {
                 HeadDelta=hmd-Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset);
@@ -173,7 +178,6 @@ namespace FullBodyFollow
                 if(HeadWarning!=headWarned){Event(HeadWarning?"head_warning":"head_warning_cleared",JsonUtility.ToJson(HeadDelta));headWarned=HeadWarning;}
             }
             else{HeadWarning=false;HeadDelta=Vector3.zero;}
-            if(Latest!=null && now-Latest.recvTime>1)Warning="No recent REBOCAP frames (over one second).";
         }
         private void Receive(RawFrame f,Vector3 hmd,Quaternion hmdRotation,bool hmdValid)
         {
@@ -220,10 +224,11 @@ namespace FullBodyFollow
         public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid)
         {
             if(writer==null)return;
+            UpdateHeadDelta(hmd,hmdValid);
             if(writer.Metadata.kind!="recording" || Config.performerWearsHmd)
                 writer.Render(new RenderFrame {time=time,hmdPosition=hmd,hmdRotation=rotation,hmdValid=hmdValid,
                     playbackTime=PlaybackTime,self=(Vector3[])Self.Clone(),other=(Vector3[])Other.Clone(),sourceIndex=Latest?.index??-1,
-                    headDelta=HeadDelta,displayRevision=Config.display.revision,selfShown=SelfShown,otherShown=OtherShown});
+                    headDelta=HeadDelta,displayRevision=Config.display.revision,selfShown=SelfShown && Config.display.self.enabled,otherShown=OtherShown && Config.display.other.enabled});
             if(finishedPlayback){finishedPlayback=false;Stop();}
         }
         public void ChangeDisplay(Action<DisplayState> change)

@@ -68,6 +68,7 @@ namespace FullBodyFollow
             if (offsets[0] != Vector3.zero) throw new ArgumentException("Root offset must be zero (Trans is the root position).");
             for (int i = 1; i < 24; i++)
                 if (offsets[i].sqrMagnitude < 1e-10f) throw new ArgumentException("Missing offset for joint " + i);
+            if(measurements==null)throw new ArgumentException("Body measurement record is missing.");
         }
         public static Skeleton FromMeasurements(BodyMeasurements m)
         {
@@ -75,6 +76,8 @@ namespace FullBodyFollow
                 m.thigh, m.shank, m.ankleHeight, m.footLength, m.footWidth, m.pelvisToSpine1,
                 m.spine1ToSpine2, m.spine2ToSpine3, m.spine3ToNeck, m.neckToHead, m.collarWidth, m.ankleToToe };
             foreach (float x in required) if (!float.IsFinite(x) || x <= 0) throw new ArgumentException("All required body measurements must be positive metres.");
+            foreach(float x in new[]{m.collarRise,m.shoulderRise,m.hipDrop,m.heelBehindAnkle})
+                if(!float.IsFinite(x) || x<0)throw new ArgumentException("Body offsets must be finite nonnegative metres.");
             if (m.shoulderWidth <= m.collarWidth || m.heelBehindAnkle < 0 || m.heelBehindAnkle >= m.footLength)
                 throw new ArgumentException("Invalid collar/shoulder or heel/foot dimensions.");
             var s = new Skeleton { measurements = m, provenance = m.provenance };
@@ -165,6 +168,22 @@ namespace FullBodyFollow
         public string participantId = "", performerId = "";
         public int trialIndex = 1;
         public string replayDirectory = "";
+        public void ValidateSettings()
+        {
+            if(convention==null || vertices==null || skeleton==null || client==null || appearance==null || display==null)
+                throw new ArgumentException("Incomplete configuration.");
+            if(port<1 || port>65535 || !Enum.IsDefined(typeof(InputKind),input) || !Enum.IsDefined(typeof(PlacementMode),placement) ||
+                !Enum.IsDefined(typeof(QuaternionOrder),convention.order) || !Enum.IsDefined(typeof(RotationSpace),convention.rotationSpace))
+                throw new ArgumentException("Invalid port or enum setting.");
+            PoseMath.RequireFinite(vertices.headOffset);PoseMath.RequireFinite(eyeOffset);
+            foreach(float v in new[]{discontinuityThreshold,headWarningThreshold,appearance.sphereDiameter,appearance.edgeWidth,appearance.floorSize,appearance.gridSpacing,appearance.gridWidth})
+                if(!float.IsFinite(v) || v<=0)throw new ArgumentException("Thresholds and visual dimensions must be positive finite values.");
+            if(!double.IsFinite(countdownSeconds) || countdownSeconds<0)throw new ArgumentException("Invalid countdown duration.");
+            foreach(var side in new[]{display.self,display.other})
+                if(side==null || side.vertices==null || side.edges==null || side.vertices.Length!=5 || side.edges.Length!=10)throw new ArgumentException("Expected five vertices and ten edges per side.");
+            foreach(var color in new[]{appearance.selfColor,appearance.otherColor,appearance.floorColor,appearance.gridColor,appearance.skyColor})
+                if(!float.IsFinite(color.r) || !float.IsFinite(color.g) || !float.IsFinite(color.b) || color.r<0 || color.r>1 || color.g<0 || color.g>1 || color.b<0 || color.b>1)throw new ArgumentException("Colors require RGB values from zero to one.");
+        }
     }
 
     public static class JsonCopy

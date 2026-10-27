@@ -1,41 +1,103 @@
 # FullBodyFollow
 
-`../docs/fullbody_follow_spec.md`（版 1.1）に基づく、新規の PC VR プロジェクトです。
-現在の範囲は **プロジェクト作成・基本設定まで** です。旧 `My project` のアセットや実装は使用していません。
+全身5点（頭・両手・両足）の記録・再生・追従を行う PC VR アプリです。
+要求仕様は [`../docs/fullbody_follow_spec.md`](../docs/fullbody_follow_spec.md)。旧 `My project` の実装には依存しません。
 
-## 開き方
+## 環境と開き方
 
-Unity Hub の「Add / ディスクから追加」で、この `FullBodyFollow` フォルダを選び、Unity **6000.3.24f1** で開いてください。
+Unity Hub でこのフォルダを追加し、**6000.3.24f1** で開きます。
+Windows Standalone x64 / Direct3D 11 / Built-in Render Pipeline、OpenXR 1.18.0、XR Management 4.6.1、Input System 1.20.0 を使用します。
+REBOCAP C# SDK v2 と Windows x64 DLL は `Assets/ThirdParty/Rebocap` に入っています。Meta XR SDK、UniVRM、REBOCAP Unity SDK は使用しません。
 
-## 基本設定
+`Full Body Follow > Generate Device and Mock Scenes` でシーンを再生成・検査します。
+- `Assets/FullBodyFollow/Scenes/Device.unity`：実機用。ビルドに含まれるシーン。
+- `Assets/FullBodyFollow/Scenes/Mock.unity`：エディタ用。HMD と REBOCAP なしで使用可能。
 
-- 対象：Windows Standalone x64
-- Graphics API：Direct3D 11
-- XR Plug-in Management 4.6.1：Standalone の OpenXR を有効化、起動時に XR を初期化
-- OpenXR Plugin 1.18.0
-- Input System 1.20.0：Active Input Handling は Input System Package (New)
-- Test Framework 1.6.0：今後の EditMode テスト用（テスト自体は未実装）
-- Run In Background：有効
-- 空の Unity プロジェクトから作成した Built-in Render Pipeline の初期状態
-- Meta XR SDK、REBOCAP Unity SDK、旧プロジェクトへの参照は追加していません
+XR は実機シーンの起動時にアプリが初期化します。XR Management の自動初期化は OFF です。
+モックシーンでは XR を起動せず、PC のカメラを使用します。
 
-Unity メニュー `Full Body Follow > Apply Basic Project Settings` で基本設定を再適用できます。
-`Full Body Follow > Validate Basic Project Settings` で Windows x64、OpenXR、Input System の設定を検査できます。
-パッケージの版は `Packages/manifest.json` と `Packages/packages-lock.json` に保存します。
+## 1分で確認
 
-## 次の実装で行うこと
+`Full Body Follow > One Minute Check (record then follow)` を実行してください。
+シーン生成 → Play → 合成入力 → 3秒位置合わせ → 3秒開始姿勢 → 約5秒記録 → 保存・読込 → 3秒開始姿勢 → カウントダウン → 追従 → ログ保存を自動で行います。
+成功・失敗は Console と `Logs/quick-check-result.json` に出ます。描画画像は `Logs/mock-mirror.png` です。
+実験条件の割付や追従誤差の解析は行いません。
 
-実験シーン、XR カメラと Floor 原点、床、5頂点の描画、操作画面、記録・追従、モック入力、ログ、テストは未実装です。
-シーンは仕様書 §11 に従い、生成・参照検査メニューを実装してから作成します。
+## 実機のセットアップ
 
-REBOCAP C# SDK v2 の `RebocapWsSdk.cs` と x64 の `rebocap_ws_sdk.dll` も未導入です。
-導入時は DLL のプラットフォームを Windows x86_64 に限定してください。
-四元数の成分順・ローカル／グローバル・骨格登録時の axes は仕様書 §10 の実機確認で決定します。
-未実測区間の体格比は、出典と値について確認を受けてから導入します。
+1. Meta Quest Link アプリで Quest 3 を接続し、Meta Quest Link をアクティブな OpenXR ランタイムにします。
+2. REBOCAP クライアントを **PC モード**で起動し、動作キャリブレーションを済ませます。原点の自動リセット・胸ダブルタップリセットは OFF にします。
+3. `Device` シーンを再生し、PC の左パネル `Setup` で体格と入力設定を指定します。
+4. 身長・肩幅・腰幅・上腕・前腕・手・大腿・下腿・足首高さ・足長・足幅・脊柱区間・首頭間などを **m 単位の実測値**で入力し、`Build 24 offsets` を押します。
+   または、保存済みの `Skeleton` JSON を読み込みます。`offsets[0]` はゼロ、残り23個は Tポーズでの親関節からのベクトルです。
+   各幅は左右全幅、`collarWidth` は左右 Collar 関節間の幅、`collarRise` は Spine3→Collar の上向き距離、`shoulderRise` は Collar→Shoulder の上向き距離です。
+   `hipDrop` は Pelvis→Hip の下向き距離、`ankleToToe` は Ankle→Foot の前向き距離、`heelBehindAnkle` は足首から踵後端までの後ろ向き距離です。
+   寸法入力からは左右対称の骨格を作ります。非対称な骨格は24 offsetの JSON で指定できます。
+5. `Connect input` を押します。ポートは既定7690。クライアントでポートが繰り上がった場合は合わせてください。
+6. 実機で四元数の成分順・Local/Global・軸方向を確認します。未確認時は `Check > Start diagnostic raw capture` で生データを保存できます。
+7. クライアント設定のチェックリストを入力します。登録 axes を明示し、`Register measured skeleton + 12 foot contacts` を実行します。
+8. 仕様書 §10 の確認後にだけ、成分順等と骨格登録の「verified」にチェックし、確認内容を保存します。未確認のまま本番の記録・追従は開始できません。
+9. 床の開始位置で正面を向いて `Align to HMD` を押し、3秒静止します。鉛直位置は変換しません。
+   HMDなしの演者は、同じ部屋の座標に対応する X / Z / yaw を実験者が入力し `Apply manual alignment` を押します。
+10. `Save settings` と `Save skeleton` で JSON を保存します。次回は `Load settings` から読み込みます。接続・登録・位置合わせは各セッションで行います。
 
-PC VR の実機確認時は Meta Quest Link アプリでアクティブな OpenXR ランタイムを設定してください。
-これは PC 側の設定であり、このプロジェクトからは変更していません。
-HMD なしのモック実行への切り替えも、今後の実装範囲です。
+実測がない区間の体格比は未承認のため補完しません。`Mock` の数値はテスト専用で、人の測定には使用できません。
+実機検証結果は自動的には確定しません。詳細と残項目は仕様書 §10 を参照してください。
 
-`Library`、`Logs` などはリポジトリ共通の `.gitignore` で除外されます。
-このフォルダ直下の `recordings` と `trials` も、メタデータを含めて Git 管理から除外します。
+## 記録・追従
+
+- **Record**：演者IDとHMD着用の有無 → `Prepare recording` → 3秒静止 → `Start motion recording` → マーカー → `STOP AND SAVE`。
+- **Follow**：被験者ID・試行番号 → 録画を選ぶ → 再生区間を秒で入力 → 配置方式 → `Prepare following`。
+  開始姿勢の3秒間とカウントダウン中は相手を表示しません。開始姿勢合わせは骨盤の水平位置と yaw のみで、鉛直移動・拡大縮小はしません。
+- **Display**：自分／相手の側全体、各5頂点、各10辺を独立に切替できます。連動は表示ON/OFFのみで、色は側ごとに設定します。
+  組込みプリセットは点のみ・外周・全辺・なし。任意の表示状態と色を JSON に追加・保存できます。
+  試行中のON/OFF・色変更は時刻と変更後の全状態を事象ログに残します。床・寸法の変更は試行外に限定します。
+- **Check**：生の24四元数、骨盤位置、接地点、コールバックスレッド番号を確認し、診断ログを保存します。
+
+操作パネルは PC に表示します。右側はHMDと同じ位置・向きから描くデスクトップ用ビューです。
+ステレオ画像そのものの転送ではなく、同じシーンの単眼再描画です。
+HMDには操作パネル・ドリフト警告を表示しません。
+
+キー操作はテキスト入力との衝突を避けるため、**マウス右ボタンを押しながら**行います。
+
+| キー | 操作 |
+|---|---|
+| R | 記録の準備／静止完了後の動作開始 |
+| Space | 停止・保存 |
+| M | マーカー |
+| 1〜4 | 選択側の組込みプリセット |
+| Tab / O / T | 自分・相手の選択／側全体ON/OFF／連動 |
+| H・J・K・N・B | 頭・左手・右手・左足・右足 |
+| F1〜F10 | パネルと同じ順の10辺 |
+| WASD / Q・E / マウス | モックのみ：移動／上下／視点回転 |
+
+## 入力源とファイル
+
+REBOCAP・合成（Tポーズ／正弦波／足踏み）・録画ファイル入力は同じ下流処理を使用します。
+合成とファイル入力はエディタ専用です。実機の受信データはコピーしてロック付きキューに入り、メインスレッドですべて取り出されます。
+表示は最新の受信フレームを使用し、平滑化・予測はしません。
+
+出力先はパネルに表示される `Application.persistentDataPath`（Windows の標準設定では `%USERPROFILE%/AppData/LocalLow/DefaultCompany/FullBodyFollow`）です。
+- `recordings/<id>/`：`meta.json`、`rebocap_frames.csv`、`render_frames.csv`、`events.csv`
+- `trials/<participant>_<index>_<UTC>_<suffix>/`：同じ4ファイル
+- `diagnostics/<UTC>_<suffix>/`：実機の初期検証用。同じ4ファイル、測定用とは区別
+
+生CSVの四元数は受信した順のままです。末尾に `callback_thread_id` を追加しています。
+録画には開始前の静止区間も保存します。再生時刻0は `recording_motion_start_tp_ms` で示す動作開始で、開始姿勢は別途メタデータに保存します。
+再生用5頂点は録画側の骨格と四元数解釈、現在の共通頂点定義から再計算し、`tp_ms` の間で線形補間します。
+重複・逆行する `tp_ms` は元データを保持したまま再生を拒否します。
+
+`render_frames.csv` の `source_frame_index` は表示に使ったREBOCAPフレームを示します。
+`self_shown` / `other_shown` と表示状態番号を併記し、要素単位の表示は開始設定＋変更事象から復元できます。
+追従ログの5頂点は配置後の値です。非表示時にも計算値を残し、表示有無はフラグで区別します。
+時刻は同一セッションの Stopwatch、HMD姿勢・頭部差・平均／最大フレーム間隔も保存します。
+停止した試行が無効でも削除しません。未完了の場合は `completed=false` が残ります。
+
+## 検証とビルド
+
+- `Window > General > Test Runner > EditMode`：FK、座標合わせ、頂点定義、表示状態、記録往復、補間、キュー、無効化など。
+- `Full Body Follow > Validate Basic Project Settings`：Windows/OpenXR/Input System の検査。
+- `Full Body Follow > Build Windows x64 Player`：`Builds/Windows/FullBodyFollow.exe`。
+- `Full Body Follow > One Minute Check (record then follow)`：モックの統合確認。
+
+`Library`、`Logs`、`Builds` と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。

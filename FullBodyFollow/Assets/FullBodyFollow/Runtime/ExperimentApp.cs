@@ -1,0 +1,148 @@
+using System;
+using System.IO;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace FullBodyFollow
+{
+    [DefaultExecutionOrder(100)]
+    public sealed class ExperimentApp : MonoBehaviour
+    {
+        public bool editorMock;
+        public HeadView head;
+        public BodyView selfView,otherView;
+        public Camera mirrorCamera;
+        public MeshRenderer floor;
+        public AppConfig config=new AppConfig();
+        public bool selectedOther;
+        public SessionEngine Engine {get;private set;}
+        public string DataRoot {get;private set;}
+        public string Error {get;private set;}="";
+        public RenderTexture Mirror {get;private set;}
+        private SessionClock clock;
+        private Material floorMaterial;
+        private int lastLoggedFrame=-1;
+        private void Awake()
+        {
+            ValidateReferences();DataRoot=Application.persistentDataPath;
+            if(editorMock)
+            {
+#if UNITY_EDITOR
+                config=new AppConfig {input=InputKind.Synthetic,skeleton=Skeleton.Mock(),performerId="MOCK",participantId="MOCK"};
+                config.convention.hardwareVerified=false;
+#else
+                throw new InvalidOperationException("Mock mode is editor-only.");
+#endif
+            }
+            head.mock=editorMock;clock=new SessionClock();Engine=new SessionEngine(config,clock,DataRoot,head.headCamera.nearClipPlane);
+            floorMaterial=new Material(floor.sharedMaterial);floor.sharedMaterial=floorMaterial;
+            Mirror=new RenderTexture(1280,720,24){name="Operator HMD mirror"};Mirror.Create();mirrorCamera.targetTexture=Mirror;mirrorCamera.stereoTargetEye=StereoTargetEyeMask.None;
+            selfView.Initialize();otherView.Initialize();ApplyAppearance();
+            if(editorMock)Run(Connect);
+            Application.onBeforeRender+=BeforeRender;
+        }
+        public void ValidateReferences()
+        {
+            if(head==null || head.headCamera==null || selfView==null || otherView==null || mirrorCamera==null || floor==null || floor.sharedMaterial==null || selfView.unlitShader==null || otherView.unlitShader==null)
+                throw new InvalidOperationException("Generated scene has missing references. Rebuild it from Full Body Follow menu.");
+        }
+        public void Run(Action action)
+        {
+            try{action();Error="";}catch(Exception e){Error=e.Message;Debug.LogWarning("FullBodyFollow: "+e.Message);}
+        }
+        public void Connect()
+        {
+            config.ValidateSettings();config.skeleton.Validate();IPoseSource source;
+#if !UNITY_EDITOR
+            if(config.input!=InputKind.Rebocap)throw new InvalidOperationException("Synthetic/file inputs are editor-only.");
+#endif
+            if(config.input==InputKind.Synthetic)
+            {
+                config.convention=new PoseConvention();source=new SyntheticSource(clock,config.skeleton,config.motion);
+            }
+            else if(config.input==InputKind.File)
+            {
+                var recording=Recording.Load(config.replayDirectory);config.skeleton=JsonCopy.Of(recording.meta.settings.skeleton);config.convention=JsonCopy.Of(recording.meta.settings.convention);
+                source=new FileSource(clock,recording.frames);
+            }
+            else source=new RebocapSource(clock,config.port);
+            Engine.Connect(source);
+        }
+        public void RegisterSkeleton()
+        {
+            if(!(Engine.Source is RebocapSource source))throw new InvalidOperationException("Registration requires a real REBOCAP source.");
+            if(Engine.Busy)throw new InvalidOperationException("Stop the session before registering a skeleton.");
+            Engine.SetRegistrationResult(source.Register(config.skeleton,config.registrationAxes));
+        }
+        private void Update()
+        {
+            if(Engine==null)return;
+            try{Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
+            catch(Exception e){Error=e.Message;}
+            var k=Keyboard.current;if(k==null)return;
+            // Hotkeys only while the right mouse button is held, so text entry cannot trigger recording.
+            if(Mouse.current==null || !Mouse.current.rightButton.isPressed)return;
+            if(k.rKey.wasPressedThisFrame)Run(()=>{if(Engine.Phase==SessionPhase.RecordingReady)Engine.StartMotion();else Engine.BeginRecording();});
+            if(k.spaceKey.wasPressedThisFrame)Run(Stop);
+            if(k.mKey.wasPressedThisFrame)Run(()=>Engine.Mark("keyboard"));
+            if(k.digit1Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(0,selectedOther));
+            if(k.digit2Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(1,selectedOther));
+            if(k.digit3Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(2,selectedOther));
+            if(k.digit4Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(3,selectedOther));
+            if(k.tabKey.wasPressedThisFrame)selectedOther=!selectedOther;
+            if(k.oKey.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.SetSide(selectedOther,!s.Side(selectedOther).enabled));
+            if(k.tKey.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Link(!s.linked,selectedOther));
+            var vertexKeys=new[]{Key.H,Key.J,Key.K,Key.N,Key.B};
+            for(int i=0;i<5;i++){int index=i;if(k[vertexKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,false,index,!s.Side(selectedOther).vertices[index]));}
+            var edgeKeys=new[]{Key.F1,Key.F2,Key.F3,Key.F4,Key.F5,Key.F6,Key.F7,Key.F8,Key.F9,Key.F10};
+            for(int i=0;i<10;i++){int index=i;if(k[edgeKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,true,index,!s.Side(selectedOther).edges[index]));}
+        }
+        private void LateUpdate()
+        {
+            if(Engine==null)return;
+            selfView.Apply(Engine.Self,config.display,false,config.appearance,Engine.SelfShown);
+            otherView.Apply(Engine.Other,config.display,true,config.appearance,Engine.OtherShown);
+            mirrorCamera.transform.SetPositionAndRotation(head.transform.position,head.transform.rotation);
+            mirrorCamera.fieldOfView=head.headCamera.fieldOfView;
+            if(editorMock)BeforeRender();
+        }
+        private void BeforeRender()
+        {
+            if(Engine==null || lastLoggedFrame==Time.frameCount)return;
+            head.UpdateTracking();mirrorCamera.transform.SetPositionAndRotation(head.transform.position,head.transform.rotation);
+            lastLoggedFrame=Time.frameCount;
+            try{Engine.LogRender(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
+            catch(Exception e){Error=e.Message;}
+        }
+        public void Stop()
+        {
+            Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);Engine.Stop();
+        }
+        public void ApplyAppearance()
+        {
+            var a=config.appearance;
+            if(a.sphereDiameter<=0 || a.edgeWidth<=0 || a.floorSize<=0 || a.gridSpacing<=0 || a.gridWidth<=0)throw new ArgumentException("Appearance sizes must be positive.");
+            head.headCamera.clearFlags=mirrorCamera.clearFlags=CameraClearFlags.SolidColor;
+            head.headCamera.backgroundColor=mirrorCamera.backgroundColor=a.skyColor;
+            floor.transform.localScale=new Vector3(a.floorSize/10,1,a.floorSize/10);
+            floorMaterial.SetColor("_Color",a.floorColor);floorMaterial.SetColor("_GridColor",a.gridColor);
+            floorMaterial.SetFloat("_Spacing",a.gridSpacing);floorMaterial.SetFloat("_Width",a.gridWidth);
+        }
+        public void SaveConfig(string path){File.WriteAllText(path,JsonUtility.ToJson(config,true));}
+        public void LoadConfig(string path)
+        {
+            if(Engine.Busy)throw new InvalidOperationException("Stop before loading configuration.");
+            var loaded=JsonUtility.FromJson<AppConfig>(File.ReadAllText(path));loaded.ValidateSettings();loaded.skeleton.Validate();
+#if !UNITY_EDITOR
+            if(loaded.input!=InputKind.Rebocap || loaded.skeleton.mockOnly)throw new InvalidOperationException("A built player requires measured real-device settings.");
+#endif
+            Engine.Dispose();config=loaded;Engine=new SessionEngine(config,clock,DataRoot,head.headCamera.nearClipPlane);ApplyAppearance();
+        }
+        private void OnDestroy()
+        {
+            Application.onBeforeRender-=BeforeRender;Engine?.Dispose();
+            if(Mirror!=null){Mirror.Release();Destroy(Mirror);}if(floorMaterial!=null)Destroy(floorMaterial);
+        }
+        private void OnApplicationQuit(){Engine?.Dispose();}
+    }
+}

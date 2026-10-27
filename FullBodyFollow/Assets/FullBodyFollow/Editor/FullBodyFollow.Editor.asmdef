@@ -1,0 +1,5 @@
+{
+  "name":"FullBodyFollow.Editor",
+  "references":["FullBodyFollow.Runtime","Unity.XR.Management","Unity.XR.Management.Editor","Unity.XR.OpenXR","Unity.XR.OpenXR.Editor"],
+  "includePlatforms":["Editor"]
+}

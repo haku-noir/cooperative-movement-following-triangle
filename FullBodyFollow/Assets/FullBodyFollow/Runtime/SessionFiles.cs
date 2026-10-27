@@ -72,7 +72,7 @@ namespace FullBodyFollow
             using(var r=new StreamReader(path))
             {
                 string header=r.ReadLine();
-                if(header==null || !header.StartsWith("frame_index,recv_time_s,tp_ms,static_index,trans_x,trans_y,trans_z,"))throw new InvalidDataException("Unsupported frame CSV header.");
+                if(header==null || !header.Split(',').Take(118).SequenceEqual(Header().Split(',').Take(118)))throw new InvalidDataException("Unsupported frame CSV header or quaternion column order.");
                 var result=new List<RawFrame>();string line;int lineNumber=1;
                 while((line=r.ReadLine())!=null)
                 {

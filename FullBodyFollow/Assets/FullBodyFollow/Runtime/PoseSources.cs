@@ -62,7 +62,7 @@ namespace FullBodyFollow
             var m=skeleton.measurements;
             var f=RawFrame.Identity(Vector3.up*(m.hipDrop+m.thigh+m.shank+m.ankleHeight));
             float wave=Mathf.Sin((float)time*2*Mathf.PI*.35f);
-            if(motion==MotionKind.Sine){Set(f,16,Quaternion.Euler(0,0,25*wave));Set(f,17,Quaternion.Euler(0,0,25*wave));Set(f,4,Quaternion.Euler(10*(1+wave),0,0));Set(f,5,Quaternion.Euler(10*(1-wave),0,0));}
+            if(motion==MotionKind.Sine){Set(f,16,Quaternion.Euler(0,55,45+15*wave));Set(f,17,Quaternion.Euler(0,-55,-45+15*wave));Set(f,4,Quaternion.Euler(10*(1+wave),0,0));Set(f,5,Quaternion.Euler(10*(1-wave),0,0));}
             if(motion==MotionKind.Stepping){Set(f,1,Quaternion.Euler(-25*Mathf.Max(0,wave),0,0));Set(f,2,Quaternion.Euler(-25*Mathf.Max(0,-wave),0,0));Set(f,4,Quaternion.Euler(45*Mathf.Max(0,wave),0,0));Set(f,5,Quaternion.Euler(45*Mathf.Max(0,-wave),0,0));}
             return f;
         }
@@ -129,7 +129,7 @@ namespace FullBodyFollow
         public override void Dispose()
         {
             closing=true;connected=false;
-            if(sdk!=null){sdk.Close();sdk.SetPoseMsgCallback(null);sdk.SetExceptionCloseCallback(null);GC.KeepAlive(sdk);sdk=null;}
+            if(sdk!=null){sdk.Dispose();sdk.SetPoseMsgCallback(null);sdk.SetExceptionCloseCallback(null);GC.KeepAlive(sdk);sdk=null;}
         }
     }
 }

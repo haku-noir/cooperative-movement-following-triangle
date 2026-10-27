@@ -40,6 +40,8 @@ namespace FullBodyFollow
         public Vector3[] self = new Vector3[5], other = new Vector3[5];
         public long sourceIndex = -1;
         public int displayRevision;
+        public Vector3 headReference;
+        public bool headReferenceValid;
     }
     public static class Csv
     {

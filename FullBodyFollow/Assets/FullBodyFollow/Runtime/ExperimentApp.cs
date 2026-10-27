@@ -22,6 +22,7 @@ namespace FullBodyFollow
         private SessionClock clock;
         private Material floorMaterial;
         private int lastLoggedFrame=-1;
+        private RenderFrame rendered;
         private void Awake()
         {
             ValidateReferences();DataRoot=Application.persistentDataPath;
@@ -102,6 +103,7 @@ namespace FullBodyFollow
             if(Engine==null)return;
             selfView.Apply(Engine.Self,config.display,false,config.appearance,Engine.SelfShown);
             otherView.Apply(Engine.Other,config.display,true,config.appearance,Engine.OtherShown);
+            rendered=Engine.CaptureRender();
             mirrorCamera.transform.SetPositionAndRotation(head.transform.position,head.transform.rotation);
             mirrorCamera.fieldOfView=head.headCamera.fieldOfView;
             if(editorMock)BeforeRender();
@@ -111,7 +113,7 @@ namespace FullBodyFollow
             if(Engine==null || lastLoggedFrame==Time.frameCount)return;
             head.UpdateTracking();mirrorCamera.transform.SetPositionAndRotation(head.transform.position,head.transform.rotation);
             lastLoggedFrame=Time.frameCount;
-            try{Engine.LogRender(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
+            try{Engine.LogRender(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid,rendered);}
             catch(Exception e){Error=e.Message;}
         }
         public void Stop()

@@ -119,8 +119,7 @@ namespace FullBodyFollow
         {
             if(!connected)throw new InvalidOperationException("Connect before registration.");
             if(axes!="-xyz" && axes!="-xy-z")throw new ArgumentException("Select explicit registration axes for hardware verification.");
-            var m=skeleton.measurements;
-            var pose=PoseMath.Forward(RawFrame.Identity(Vector3.up*(m.hipDrop+m.thigh+m.shank+m.ankleHeight)),skeleton,new PoseConvention());
+            var pose=PoseMath.RegistrationPose(skeleton);
             var contacts=PoseMath.FootContacts(skeleton);var left=contacts.GetRange(0,6);var right=contacts.GetRange(6,6);
             var normals=new List<Vector3>();for(int i=0;i<6;i++)normals.Add(Vector3.down);
             return sdk.CalculateFootVertexAndRegisterAvatar(new List<Vector3>(pose.positions),left,right,normals,normals,contacts,axes);

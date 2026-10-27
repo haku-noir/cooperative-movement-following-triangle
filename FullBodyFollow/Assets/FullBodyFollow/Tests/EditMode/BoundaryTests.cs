@@ -78,5 +78,11 @@ namespace FullBodyFollow.Tests
         {
             var t=PoseMath.Align(new Vector3(1,1,0),0,new Vector3(4,2,5),90);Assert.Less(Vector3.Distance(t.Apply(new Vector3(1,1,0)),new Vector3(4,1,5)),1e-6);
         }
+        [Test] public void DirectOffsetSkeletonRegistrationUsesStoredBoneLengths()
+        {
+            var s=Skeleton.Mock();s.offsets[4]*=1.5f;s.offsets[5]*=1.5f;s.measurements.thigh=0;s.measurements.shank=0;
+            var pose=PoseMath.RegistrationPose(s);Assert.That(pose.positions[7].y,Is.EqualTo(s.measurements.ankleHeight).Within(1e-6));
+            foreach(var v in PoseMath.FootContacts(s))Assert.That(v.y,Is.EqualTo(0).Within(1e-6));
+        }
     }
 }

@@ -65,12 +65,39 @@ namespace FullBodyFollow.Tests
             {
                 var source=new TestSource();engine.Connect(source);source.Emit(RawFrame.Identity(Vector3.up,100));engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);
                 engine.SetManualAlignment(default);engine.BeginRecording();
+                engine.LogRender(clock.Now,Vector3.up,Quaternion.identity,true);
                 engine.ChangeColor(false,Color.red);engine.ChangeDisplay(s=>s.Set(true,true,2,true));
                 source.Emit(RawFrame.Identity(Vector3.up+Vector3.right,200));source.Disconnect(clock.Now);engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);engine.Stop();
                 var saved=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"meta.json")));
                 CollectionAssert.Contains(saved.invalid_reason,"discontinuity");CollectionAssert.Contains(saved.invalid_reason,"disconnected");
                 string events=File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"events.csv"));StringAssert.Contains("color_changed",events);StringAssert.Contains("display_changed",events);
                 Assert.AreEqual(Color.black,saved.settings.appearance.selfColor);
+                var frames=FrameCsv.Read(Path.Combine(engine.LastSavedDirectory,"rebocap_frames.csv"));
+                Assert.AreEqual(0,frames[0].index,"The displayed pre-session source frame must be retained.");
+            }
+        }
+        [Test] public void StopFlushesPendingFramesAndDoesNotCarryPreviousSessionMarkers()
+        {
+            var cfg=new AppConfig{skeleton=Skeleton.Mock(),input=InputKind.Synthetic,performerId="MOCK"};var clock=new SessionClock();
+            using(var engine=new SessionEngine(cfg,clock,directory,.3f))
+            {
+                var source=new TestSource();engine.Connect(source);source.Emit(RawFrame.Identity(Vector3.up,100));engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);engine.SetManualAlignment(default);
+                engine.BeginRecording();engine.Mark("previous-session-marker");source.Emit(RawFrame.Identity(Vector3.up,200));engine.Stop();
+                var frames=FrameCsv.Read(Path.Combine(engine.LastSavedDirectory,"rebocap_frames.csv"));Assert.AreEqual(2,frames.Count);
+                engine.BeginRecording();engine.Stop();string events=File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"events.csv"));StringAssert.DoesNotContain("previous-session-marker",events);
+            }
+        }
+        [Test] public void RenderSnapshotPreservesActuallyAppliedStateUntilLogging()
+        {
+            var cfg=new AppConfig{skeleton=Skeleton.Mock(),input=InputKind.Synthetic,performerId="MOCK"};var clock=new SessionClock();
+            using(var engine=new SessionEngine(cfg,clock,directory,.3f))
+            {
+                var source=new TestSource();engine.Connect(source);source.Emit(RawFrame.Identity(Vector3.up,100));engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);engine.SetManualAlignment(default);engine.BeginRecording();
+                var rendered=engine.CaptureRender();engine.ChangeDisplay(s=>s.SetSide(false,false));
+                source.Emit(RawFrame.Identity(Vector3.up+Vector3.right*.01f,200));engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);
+                engine.LogRender(clock.Now,Vector3.up,Quaternion.identity,true,rendered);engine.Stop();
+                var rows=File.ReadAllLines(Path.Combine(engine.LastSavedDirectory,"render_frames.csv"));var header=rows[0].Split(',');var row=rows[1].Split(',');
+                Assert.AreEqual("0",row[Array.IndexOf(header,"source_frame_index")]);Assert.AreEqual("0",row[Array.IndexOf(header,"display_state_id")]);Assert.AreEqual("1",row[Array.IndexOf(header,"self_shown")]);
             }
         }
     }

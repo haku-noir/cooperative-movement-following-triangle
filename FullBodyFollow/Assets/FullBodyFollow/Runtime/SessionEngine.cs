@@ -44,6 +44,9 @@ namespace FullBodyFollow
         private readonly List<SourceNotice> notices=new List<SourceNotice>();
         private bool headWarned,finishedPlayback;
         private float nearClip;
+        private Vector3 lastHeadPosition;
+        private Quaternion lastHeadRotation=Quaternion.identity;
+        private bool lastHeadValid;
         public SessionEngine(AppConfig config,SessionClock clock,string outputRoot,float cameraNearClip)
         {Config=config;Clock=clock;root=outputRoot;nearClip=cameraNearClip;}
         public void Connect(IPoseSource source)
@@ -134,7 +137,16 @@ namespace FullBodyFollow
                 room_transform=Room,room_alignment_baseline=AlignmentBaseline==null?null:JsonCopy.Of(AlignmentBaseline),
                 room_alignment_method=AlignmentMethod,registration_axes=Config.registrationAxes,camera_near_clip=nearClip};
             writer=new SessionWriter(directory,meta);LastSavedDirectory=directory;
-            foreach(var e in History)writer.Event(e.time_s,e.type,e.data);
+            // The first render may still show the frame received immediately before session creation.
+            // Keep that frame as pre-roll so every displayed source index resolves in this session's CSV.
+            if(Latest!=null && LatestPose!=null)writer.Frame(Latest,Self);
+            // Carry the setup provenance, not markers/start events from earlier recordings or trials.
+            foreach(string type in new[]{"connected","skeleton_registration","room_alignment"})
+            {
+                var previous=History.FindLast(e=>e.type==type);
+                if(previous!=null)writer.Event(previous.time_s,previous.type,previous.data);
+            }
+            Event("session_open","{}");
         }
         private static string UniqueTime()=>DateTime.UtcNow.ToString("yyyyMMddTHHmmssfff")+"_"+Guid.NewGuid().ToString("N").Substring(0,8);
         private static string SafeId(string id)
@@ -149,6 +161,7 @@ namespace FullBodyFollow
         }
         public void Tick(double now,Vector3 hmd,Quaternion hmdRotation,bool hmdValid)
         {
+            lastHeadPosition=hmd;lastHeadRotation=hmdRotation;lastHeadValid=hmdValid;
             if(Source==null)return;Source.Tick(now);pending.Clear();notices.Clear();Source.Drain(pending,notices);
             foreach(var f in pending)Receive(f,hmd,hmdRotation,hmdValid);
             foreach(var n in notices)
@@ -221,14 +234,19 @@ namespace FullBodyFollow
             }
         }
         [Serializable] private sealed class AlignmentEvent {public RoomTransform transform;public Baseline baseline;}
-        public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid)
+        public RenderFrame CaptureRender()
+        {
+            return new RenderFrame {playbackTime=PlaybackTime,self=(Vector3[])Self.Clone(),other=(Vector3[])Other.Clone(),sourceIndex=Latest?.index??-1,
+                displayRevision=Config.display.revision,selfShown=SelfShown && Config.display.self.enabled,otherShown=OtherShown && Config.display.other.enabled,
+                headReferenceValid=LatestPose!=null,headReference=LatestPose==null?Vector3.zero:Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset)};
+        }
+        public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid,RenderFrame captured=null)
         {
             if(writer==null)return;
-            UpdateHeadDelta(hmd,hmdValid);
+            var frame=captured??CaptureRender();frame.time=time;frame.hmdPosition=hmd;frame.hmdRotation=rotation;frame.hmdValid=hmdValid;
+            frame.headDelta=hmdValid && frame.headReferenceValid?hmd-frame.headReference:Vector3.zero;
             if(writer.Metadata.kind!="recording" || Config.performerWearsHmd)
-                writer.Render(new RenderFrame {time=time,hmdPosition=hmd,hmdRotation=rotation,hmdValid=hmdValid,
-                    playbackTime=PlaybackTime,self=(Vector3[])Self.Clone(),other=(Vector3[])Other.Clone(),sourceIndex=Latest?.index??-1,
-                    headDelta=HeadDelta,displayRevision=Config.display.revision,selfShown=SelfShown && Config.display.self.enabled,otherShown=OtherShown && Config.display.other.enabled});
+                writer.Render(frame);
             if(finishedPlayback){finishedPlayback=false;Stop();}
         }
         public void ChangeDisplay(Action<DisplayState> change)
@@ -251,6 +269,9 @@ namespace FullBodyFollow
         {
             if(writer!=null)
             {
+                // Flush the currently queued receive frames before closing the files, including on quit.
+                try{Tick(Clock.Now,lastHeadPosition,lastHeadRotation,lastHeadValid);}
+                catch(Exception error){writer.Invalidate("stop_flush_error",Clock.Now);Event("stop_flush_error",error.Message);}
                 if(Phase==SessionPhase.RecordingBaseline || Phase==SessionPhase.RecordingReady || Phase==SessionPhase.TrialBaseline || Phase==SessionPhase.Countdown)
                     writer.Invalidate("stopped_before_motion",Clock.Now);
                 writer.Finish(Clock.Now);writer=null;
@@ -264,6 +285,6 @@ namespace FullBodyFollow
             if(string.IsNullOrEmpty(data) || (data[0]!='{' && data[0]!='['))data=JsonUtility.ToJson(new EventRecord{data=data});
             History.Add(new EventRecord{time_s=time,type=type,data=data});writer?.Event(time,type,data);
         }
-        public void Dispose(){Stop();Source?.Dispose();Source=null;}
+        public void Dispose(){try{Stop();}finally{Source?.Dispose();Source=null;}}
     }
 }

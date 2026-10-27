@@ -70,13 +70,21 @@ namespace FullBodyFollow
             var m = s.measurements;
             if (m.footLength <= 0 || m.footWidth <= 0 || m.ankleHeight <= 0 || m.heelBehindAnkle < 0 || m.heelBehindAnkle >= m.footLength)
                 throw new ArgumentException("Measured foot dimensions and ankle height are required.");
-            var p = Forward(RawFrame.Identity(Vector3.up * (m.hipDrop+m.thigh+m.shank+m.ankleHeight)),s,new PoseConvention());
+            var p = RegistrationPose(s);
             var points = new List<Vector3>();
             foreach (int ankle in new[] {7,8})
                 foreach (float z in new[] {m.footLength-m.heelBehindAnkle,-m.heelBehindAnkle})
                     foreach (float x in new[] {-m.footWidth/2,0,m.footWidth/2})
                         points.Add(p.positions[ankle] + new Vector3(x,-m.ankleHeight,z));
             return points;
+        }
+        public static JointPose RegistrationPose(Skeleton s)
+        {
+            // Direct-offset skeletons need not duplicate every segment length in the measurement record.
+            // Derive root height from the actual stored offsets, using measured ankle height as floor reference.
+            var originPose=Forward(RawFrame.Identity(Vector3.zero),s,new PoseConvention());
+            float rootHeight=s.measurements.ankleHeight-Mathf.Min(originPose.positions[7].y,originPose.positions[8].y);
+            return Forward(RawFrame.Identity(Vector3.up*rootHeight),s,new PoseConvention());
         }
     }
 

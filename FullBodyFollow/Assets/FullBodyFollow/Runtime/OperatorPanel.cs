@@ -151,7 +151,13 @@ namespace FullBodyFollow
             {
                 var list=customPresets.presets.ToList();list.RemoveAll(p=>p.name==presetName);list.Add(new DisplayPreset{name=presetName,state=JsonCopy.Of(c.display),appearance=JsonCopy.Of(c.appearance)});customPresets.presets=list.ToArray();File.WriteAllText(presetPath,JsonUtility.ToJson(customPresets,true));
             });
-            if(GUILayout.Button("Load presets"))app.Run(()=>customPresets=JsonUtility.FromJson<PresetCollection>(File.ReadAllText(presetPath)));GUILayout.EndHorizontal();
+            if(GUILayout.Button("Load presets"))app.Run(()=>
+            {
+                var loaded=JsonUtility.FromJson<PresetCollection>(File.ReadAllText(presetPath));
+                if(loaded?.presets==null)throw new ArgumentException("Invalid preset collection.");
+                foreach(var p in loaded.presets){if(p==null)throw new ArgumentException("Null preset.");new AppConfig{display=p.state,appearance=p.appearance}.ValidateSettings();}
+                customPresets=loaded;
+            });GUILayout.EndHorizontal();
             foreach(var preset in customPresets.presets)if(GUILayout.Button("Apply "+preset.name))app.Run(()=>
             {
                 e.ChangeDisplay(s=>{s.self=JsonCopy.Of(preset.state.self);s.other=JsonCopy.Of(preset.state.other);s.linked=preset.state.linked;s.revision++;});

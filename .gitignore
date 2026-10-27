@@ -65,6 +65,10 @@ crashlytics-build.properties
 # ---- Meeting transcripts (private, local only) ----
 /chats/
 
+# ---- Thesis argument notes (private, local only) ----
+# Built from the transcripts and the professor's unpublished draft; the repo is public.
+/thesis/
+
 # ---- OS ----
 Thumbs.db
 ehthumbs.db

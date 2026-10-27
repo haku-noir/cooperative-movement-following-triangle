@@ -26,6 +26,15 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Experiment/Scenes/RecorderDevice.unity
     guid: cae24945dec061742af72b7070f0d6e0
+  - enabled: 1
+    path: Assets/Experiment/Scenes/ExperimentDevicePreview.unity
+    guid: 0fa8783d0a78ab441908d2e63f5a86ba
+  - enabled: 1
+    path: Assets/Experiment/Scenes/RecorderDevicePreview.unity
+    guid: 85683937baf134844b4d1e459e86c25f
+  - enabled: 1
+    path: Assets/Experiment/Scenes/AppearanceDevice.unity
+    guid: 1e9c8217e342f124a9c47046b96b0fff
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 256e05d5c980a274a9047400c80506c1, type: 2}

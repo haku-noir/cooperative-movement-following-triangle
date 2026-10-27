@@ -612,7 +612,7 @@ def fig_registration_vs_error(trials: list[Trial], palette: dict, out_dir: str) 
 
 
 VERTEX_COLUMNS = [
-    ("dist_V0", "V0 neck"),
+    ("dist_V0", "V0 chin"),
     ("dist_V1", "V1 left hand"),
     ("dist_V2", "V2 right hand"),
 ]
@@ -675,6 +675,7 @@ def fig_vertex_timeseries(trial: Trial, palette: dict, out_dir: str) -> str:
 
     ax.set_xlabel("Time in trial (s)")
     ax.set_ylabel("Vertex error (m)")
+    ax.set_ylim(0, 0.15)
     ax.set_title(f"Per-vertex error over time - {trial.participant} trial {trial.trial_index}  "
                  f"{trial.condition}  stim={trial.stimulus}")
     # 凡例は軸の下に置く。左上だと区間ラベル（S1..S4）と重なる。
@@ -780,7 +781,7 @@ def fig_error_by_vertex(trials: list[Trial], palette: dict, out_dir: str) -> Non
     if not conditions:
         return
 
-    columns = [("dist_V0", "V0 neck"), ("dist_V1", "V1 left hand"), ("dist_V2", "V2 right hand")]
+    columns = [("dist_V0", "V0 chin"), ("dist_V1", "V1 left hand"), ("dist_V2", "V2 right hand")]
 
     fig, ax = plt.subplots(figsize=(6.4, 4.0))
     ax.set_axisbelow(True)

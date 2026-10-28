@@ -2,3 +2,9 @@
 /recordings/
 /trials/
 /diagnostics/
+
+# REBOCAP SDK: the archive has no license file, so it is not redistributed. Install with Tools/Install-RebocapSdk.ps1.
+/Assets/ThirdParty/Rebocap/RebocapWsSdk.cs
+/Assets/ThirdParty/Rebocap/RebocapWsSdk.cs.meta
+/Assets/ThirdParty/Rebocap/Plugins/
+/Assets/ThirdParty/Rebocap/Plugins.meta

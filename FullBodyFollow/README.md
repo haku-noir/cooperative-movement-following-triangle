@@ -5,9 +5,14 @@
 
 ## 環境と開き方
 
+REBOCAP C# SDK v2 はリポジトリに含めていません（配布物にライセンスの記載がなく、再配布できるか分からないため）。
+初めて開く前に、このフォルダで `powershell -ExecutionPolicy Bypass -File .\Tools\Install-RebocapSdk.ps1` を実行してください（実行ポリシーはこの1回だけ緩めます）。
+公式の `csharp_sdk_with_demo_v2.zip` をダウンロードし、SHA-256 が検証済みの版と一致することを確かめてから、`RebocapWsSdk.cs`（`IDisposable` の追加パッチを適用）と Windows x64 DLL を `Assets/ThirdParty/Rebocap` に置きます。これらは Git の管理外です。
+手でダウンロードした zip は `-Archive <zip>` で、入っているかの確認だけは `-Check` で行えます。SDK がないとスクリプトがコンパイルできず、モックも動きません。
+
 Unity Hub でこのフォルダを追加し、**6000.3.24f1** で開きます。
 Windows Standalone x64 / Direct3D 11 / Built-in Render Pipeline、OpenXR 1.18.0、XR Management 4.6.1、Input System 1.20.0 を使用します。
-REBOCAP C# SDK v2 と Windows x64 DLL は `Assets/ThirdParty/Rebocap` に入っています。Meta XR SDK、UniVRM、REBOCAP Unity SDK は使用しません。
+Meta XR SDK、UniVRM、REBOCAP Unity SDK は使用しません。
 
 `Full Body Follow > Generate Device and Mock Scenes` でシーンを再生成・検査します。
 - `Assets/FullBodyFollow/Scenes/Device.unity`：実機用。ビルドに含まれるシーン。
@@ -100,9 +105,9 @@ REBOCAP・合成（Tポーズ／正弦波／足踏み）・録画ファイル入
 - `Full Body Follow > Validate Basic Project Settings`：Windows/OpenXR/Input System の検査。
 - `Full Body Follow > Build Windows x64 Player`：`Builds/Windows/FullBodyFollow.exe`。
 - `Full Body Follow > One Minute Check (record then follow)`：モックの統合確認。
-- PowerShell `./Tools/Validate.ps1`：EditMode テスト→統合確認→Windowsビルドを順に実行。
+- PowerShell `./Tools/Validate.ps1`：SDK の確認→EditMode テスト→統合確認→Windowsビルドを順に実行。
 - Python `python ./Tools/audit_smoke_logs.py`：直近のモック確認の生ログ・描画ログ・補間・表示状態を照合。
 
 2026-10-28 の検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
 
-`Library`、`Logs`、`Builds` と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。
+`Library`、`Logs`、`Builds`、REBOCAP SDK と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。

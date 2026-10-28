@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $taskProject = Split-Path -Parent $PSScriptRoot
 $taskLogs = Join-Path $taskProject 'Logs'
 New-Item -ItemType Directory -Path $taskLogs -Force | Out-Null
+& (Join-Path $PSScriptRoot 'Install-RebocapSdk.ps1') -Check
 
 function Invoke-UnityCheck([string]$Label, [string[]]$ExtraArguments) {
     $taskLog = Join-Path $taskLogs ($Label + '.log')

@@ -37,7 +37,7 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 6. 実機で四元数の成分順・Local/Global・軸方向を確認します。未確認時は `Check > Start diagnostic raw capture` で生データを保存できます。
 7. クライアント設定のチェックリストを入力します。登録 axes を明示し、`Register measured skeleton + 12 foot contacts` を実行します。
 8. 仕様書 §10 の確認後にだけ、成分順等と骨格登録の「verified」にチェックし、確認内容を保存します。未確認のまま本番の記録・追従は開始できません。
-9. 床の開始位置で正面を向いて `Align to HMD` を押し、3秒静止します。鉛直位置は変換しません。
+9. 床の開始位置で正面を向いて `Align to HMD` を押し、3秒静止します。鉛直位置は変換しません。途中でやめるときは `CANCEL ALIGNMENT` を押します。
    HMDなしの演者は、同じ部屋の座標に対応する X / Z / yaw を実験者が入力し `Apply manual alignment` を押します。
 10. `Save settings` と `Save skeleton` で JSON を保存します。次回は `Load settings` から読み込みます。接続・登録・位置合わせは各セッションで行います。
 

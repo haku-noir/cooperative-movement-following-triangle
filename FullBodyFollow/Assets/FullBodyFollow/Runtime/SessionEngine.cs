@@ -27,6 +27,7 @@ namespace FullBodyFollow
         public string LastSavedDirectory {get;private set;}="";
         public double PlaybackTime {get;private set;}
         public double BaselineElapsed {get;private set;}
+        public double CountdownRemaining=>Phase==SessionPhase.Countdown?Math.Max(0,countdownEnd-Clock.Now):0;
         public double ReceiveHz {get;private set;}
         public bool Active=>writer!=null;
         public bool Busy=>Active || Phase==SessionPhase.Aligning;
@@ -117,6 +118,7 @@ namespace FullBodyFollow
             if(!double.IsFinite(start) || !double.IsFinite(end) || start<0 || end<=start || end>prepared.Duration+.0001)throw new ArgumentException("Clip must be within the recorded motion interval.");
             leader=loaded;playback=prepared;clipStart=start;clipEnd=Math.Min(end,prepared.Duration);
             CreateWriter(Path.Combine(root,"trials",SafeId(Config.participantId)+"_"+Config.trialIndex+"_"+UniqueTime()),"trial",leader.meta.recording_id);
+            writer.Metadata.performer_id=leader.meta.performer_id;writer.Metadata.performer_wears_hmd=leader.meta.performer_wears_hmd;
             writer.Metadata.leader_skeleton=JsonCopy.Of(leader.meta.settings.skeleton);writer.Metadata.leader_convention=JsonCopy.Of(leader.meta.settings.convention);
             writer.Metadata.leader_room_transform=leader.meta.room_transform;writer.Metadata.leader_start_baseline=JsonCopy.Of(leader.meta.start_baseline);
             writer.Metadata.clip_start_s=clipStart;writer.Metadata.clip_end_s=clipEnd;writer.SaveMetadata();
@@ -131,7 +133,8 @@ namespace FullBodyFollow
         public void Preview(){RequireIdle();Phase=SessionPhase.Preview;}
         private void CreateWriter(string directory,string kind,string recordingId)
         {
-            var meta=new SessionMetadata {kind=kind,recording_id=recordingId,participant_id=Config.participantId,performer_id=Config.performerId,
+            // IDs typed for an earlier session type stay in the config; keep them out of the wrong kind of session.
+            var meta=new SessionMetadata {kind=kind,recording_id=recordingId,participant_id=kind=="recording"?"":Config.participantId,performer_id=kind=="trial"?"":Config.performerId,
                 trial_index=Config.trialIndex,started_utc=DateTime.UtcNow.ToString("O"),unity_version=Application.unityVersion,
                 input_source=Config.input.ToString(),performer_wears_hmd=Config.performerWearsHmd,settings=JsonCopy.Of(Config),
                 room_transform=Room,room_alignment_baseline=AlignmentBaseline==null?null:JsonCopy.Of(AlignmentBaseline),
@@ -163,11 +166,14 @@ namespace FullBodyFollow
         {
             lastHeadPosition=hmd;lastHeadRotation=hmdRotation;lastHeadValid=hmdValid;
             if(Source==null)return;Source.Tick(now);pending.Clear();notices.Clear();Source.Drain(pending,notices);
+            hmdValid=HmdInUse(hmdValid);
             foreach(var f in pending)Receive(f,hmd,hmdRotation,hmdValid);
             foreach(var n in notices)
             {
                 EventAt(n.time,n.reason,"{}");Warning=n.reason;
                 if(n.reason!="file_input_completed")writer?.Invalidate(n.reason,n.time);
+                // No more frames will finish the alignment baseline; release the operator instead of staying busy.
+                if(n.reason=="disconnected" && Phase==SessionPhase.Aligning){Phase=SessionPhase.Setup;EventAt(n.time,"alignment_cancelled","disconnected");}
             }
             if(Phase==SessionPhase.Countdown && now>=countdownEnd)
             {
@@ -182,6 +188,8 @@ namespace FullBodyFollow
             UpdateHeadDelta(hmd,hmdValid);
             if(Latest!=null && now-Latest.recvTime>1)Warning="No recent REBOCAP frames (over one second).";
         }
+        // While a performer records without an HMD, the idle headset must not feed baselines or head warnings.
+        private bool HmdInUse(bool hmdValid)=>hmdValid && (writer==null || writer.Metadata.kind!="recording" || Config.performerWearsHmd);
         private void UpdateHeadDelta(Vector3 hmd,bool hmdValid)
         {
             if(LatestPose!=null && hmdValid)
@@ -212,10 +220,22 @@ namespace FullBodyFollow
             if(Phase!=SessionPhase.Aligning && Phase!=SessionPhase.RecordingBaseline && Phase!=SessionPhase.TrialBaseline)return;
             if(f.recvTime<baselineStart)return;
             if(Phase==SessionPhase.Aligning && !hmdValid){Warning="HMD tracking unavailable during alignment.";return;}
-            baseline.Add(f.recvTime,LatestPose,hmd,hmdRotation,Config.eyeOffset,Phase==SessionPhase.Aligning?default:Room);
-            BaselineElapsed=f.recvTime-baselineStart;
-            if(BaselineElapsed<3.02 || baseline.Count<2)return;
-            var b=baseline.Finish();
+            // A rejected baseline must never abort the drain loop: later frames in this batch still have to reach the log.
+            try
+            {
+                baseline.Add(f.recvTime,LatestPose,hmd,hmdRotation,Config.eyeOffset,Phase==SessionPhase.Aligning?default:Room,hmdValid);
+                BaselineElapsed=f.recvTime-baselineStart;
+                if(baseline.Duration<3 || baseline.Count<2)return;
+                CompleteBaseline(baseline.Finish());
+            }
+            catch(Exception e)
+            {
+                EventAt(f.recvTime,"baseline_restarted",e.Message);Warning="Baseline restarted: "+e.Message;
+                baseline=new BaselineAccumulator();baselineStart=f.recvTime;BaselineElapsed=0;
+            }
+        }
+        private void CompleteBaseline(Baseline b)
+        {
             if(Phase==SessionPhase.Aligning)
             {
                 Room=PoseMath.Align(b.head,b.headYaw,b.hmdPosition,b.hmdYaw);AlignmentBaseline=b;Aligned=true;AlignmentMethod="hmd_three_second_mean";
@@ -276,6 +296,7 @@ namespace FullBodyFollow
                     writer.Invalidate("stopped_before_motion",Clock.Now);
                 writer.Finish(Clock.Now);writer=null;
             }
+            else if(Phase==SessionPhase.Aligning)Event("alignment_cancelled","operator");
             Phase=SessionPhase.Setup;finishedPlayback=false;if(Source is SyntheticSource synthetic)synthetic.Static=false;
         }
         private void Event(string type,string data)=>EventAt(Clock.Now,type,data);

@@ -98,7 +98,8 @@ namespace FullBodyFollow
             if(port==0 || port>65535)throw new ArgumentException("Port must be 1–65535.");
             closing=false;sdk=new RebocapWsSdk.RebocapWsSdk(CoordinateSpaceType.UnityCoordinate);
             sdk.SetPoseMsgCallback(OnPose);sdk.SetExceptionCloseCallback(OnDisconnect);
-            int result=sdk.Open(port,"fullbody_follow");
+            // Keep the SDK's default client name, as in the official example; whether the client authenticates by name is unverified.
+            int result=sdk.Open(port);
             if(result!=0){Dispose();throw new InvalidOperationException("REBOCAP Open returned "+result+" (1=state, 2=connection, 3=authentication).");}
             connected=true;
         }

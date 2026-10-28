@@ -93,16 +93,20 @@ namespace FullBodyFollow
         private readonly Baseline value = new Baseline();
         private Vector2 pelvisDirection, headDirection, hmdDirection;
         public int Count => value.samples;
-        public void Add(double time, JointPose pose, Vector3 hmd, Quaternion hmdRotation, Vector3 eyeOffset, RoomTransform room)
+        public double Duration => value.samples == 0 ? 0 : value.endTime - value.startTime;
+        public void Add(double time, JointPose pose, Vector3 hmd, Quaternion hmdRotation, Vector3 eyeOffset, RoomTransform room, bool hmdValid = true)
         {
+            // Compute every heading first so a rejected sample leaves the accumulator unchanged.
+            var pelvisYaw = Direction(PoseMath.Yaw(room.Apply(pose.rotations[0])));
+            var headYaw = Direction(PoseMath.Yaw(room.Apply(pose.rotations[15])));
+            var hmdYaw = hmdValid ? Direction(PoseMath.Yaw(hmdRotation)) : Vector2.zero;
             if (value.samples == 0) value.startTime = time;
             value.endTime = time; value.samples++;
             value.pelvis += room.Apply(pose.positions[0]);
             value.head += room.Apply(pose.positions[15] + pose.rotations[15]*eyeOffset);
-            value.hmdPosition += hmd;
-            pelvisDirection += Direction(PoseMath.Yaw(room.Apply(pose.rotations[0])));
-            headDirection += Direction(PoseMath.Yaw(room.Apply(pose.rotations[15])));
-            hmdDirection += Direction(PoseMath.Yaw(hmdRotation));
+            pelvisDirection += pelvisYaw; headDirection += headYaw;
+            // An idle or untracked headset (performer without HMD) contributes nothing.
+            if (hmdValid) { value.hmdSamples++; value.hmdPosition += hmd; hmdDirection += hmdYaw; }
         }
         private static Vector2 Direction(float yaw) => new Vector2(Mathf.Sin(yaw*Mathf.Deg2Rad),Mathf.Cos(yaw*Mathf.Deg2Rad));
         private static float MeanYaw(Vector2 d)
@@ -112,11 +116,15 @@ namespace FullBodyFollow
         }
         public Baseline Finish(double minimumSeconds = 3)
         {
-            if (value.samples < 2 || value.endTime-value.startTime < minimumSeconds) throw new InvalidOperationException("Need three seconds of received baseline frames.");
+            if (value.samples < 2 || Duration < minimumSeconds) throw new InvalidOperationException("Need three seconds of received baseline frames.");
             var result = JsonCopy.Of(value);
-            result.pelvis /= value.samples; result.head /= value.samples; result.hmdPosition /= value.samples;
-            result.pelvisYaw = MeanYaw(pelvisDirection); result.headYaw = MeanYaw(headDirection); result.hmdYaw = MeanYaw(hmdDirection);
-            result.heightDifference = result.hmdPosition.y-result.head.y;
+            result.pelvis /= value.samples; result.head /= value.samples;
+            result.pelvisYaw = MeanYaw(pelvisDirection); result.headYaw = MeanYaw(headDirection);
+            if (value.hmdSamples > 0)
+            {
+                result.hmdPosition /= value.hmdSamples; result.hmdYaw = MeanYaw(hmdDirection);
+                result.heightDifference = result.hmdPosition.y-result.head.y;
+            }
             return result;
         }
     }

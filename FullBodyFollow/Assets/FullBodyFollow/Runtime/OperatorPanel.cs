@@ -36,7 +36,7 @@ namespace FullBodyFollow
             if(e.HeadWarning)GUILayout.Label("WARNING: head/HMD difference exceeds threshold");
             if(!string.IsNullOrEmpty(e.Warning))GUILayout.Label(e.Warning);
             if(!string.IsNullOrEmpty(app.Error)){GUI.color=Color.yellow;GUILayout.Label(app.Error);GUI.color=Color.white;}
-            if(e.Active && GUILayout.Button("STOP AND SAVE  (RMB + Space)"))app.Run(app.Stop);
+            if(e.Busy && GUILayout.Button(e.Active?"STOP AND SAVE  (RMB + Space)":"CANCEL ALIGNMENT  (RMB + Space)"))app.Run(app.Stop);
             tab=GUILayout.Toolbar(tab,new[]{"Setup","Record","Follow","Display","Check"});
             scroll=GUILayout.BeginScrollView(scroll);
             if(tab==0)Setup(c,e);if(tab==1)Record(c,e);if(tab==2)Follow(c,e);if(tab==3)Display(c,e);if(tab==4)Diagnostics(c,e);
@@ -120,7 +120,7 @@ namespace FullBodyFollow
             });
             GUI.enabled=true;GUILayout.Label("Playback: "+e.PlaybackTime.ToString("F2")+" s  (speed 1.0)");
             if(e.Phase==SessionPhase.TrialBaseline)GUILayout.Label("Remain still; partner hidden: "+e.BaselineElapsed.ToString("F1")+" / 3 s");
-            if(e.Phase==SessionPhase.Countdown)GUILayout.Label("Countdown — prepare to follow");
+            if(e.Phase==SessionPhase.Countdown)GUILayout.Label("Countdown — prepare to follow: "+e.CountdownRemaining.ToString("F1")+" s");
         }
         private void SelectRecording(string path,AppConfig c)
         {

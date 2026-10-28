@@ -119,7 +119,7 @@ namespace FullBodyFollow
     [Serializable] public sealed class Baseline
     {
         public double startTime, endTime;
-        public int samples;
+        public int samples, hmdSamples;
         public Vector3 pelvis, head, hmdPosition;
         public float pelvisYaw, headYaw, hmdYaw;
         public float heightDifference;

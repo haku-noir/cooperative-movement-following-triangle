@@ -87,6 +87,49 @@ namespace FullBodyFollow.Tests
                 engine.BeginRecording();engine.Stop();string events=File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"events.csv"));StringAssert.DoesNotContain("previous-session-marker",events);
             }
         }
+        private static SessionEngine ConnectedEngine(AppConfig cfg,SessionClock clock,string directory,out TestSource source)
+        {
+            var engine=new SessionEngine(cfg,clock,directory,.3f);source=new TestSource();engine.Connect(source);
+            source.Emit(RawFrame.Identity(Vector3.up,100));engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);return engine;
+        }
+        private static void EmitBaseline(TestSource source,double start,int count)
+        {
+            for(int i=0;i<count;i++){var f=RawFrame.Identity(Vector3.up,200+i*17);f.recvTime=start+i/60.0;source.Emit(f);}
+        }
+        [Test] public void RejectedBaselineSamplesStillLogEveryReceivedFrame()
+        {
+            var cfg=new AppConfig{skeleton=Skeleton.Mock(),input=InputKind.Synthetic,performerId="MOCK"};var clock=new SessionClock();
+            using(var engine=ConnectedEngine(cfg,clock,directory,out var source))
+            {
+                engine.SetManualAlignment(default);engine.BeginRecording();EmitBaseline(source,clock.Now,5);
+                // A headset pointing straight down has no heading, so each baseline sample is rejected.
+                Assert.DoesNotThrow(()=>engine.Tick(clock.Now,Vector3.up,Quaternion.Euler(90,0,0),true));engine.Stop();
+                Assert.AreEqual(6,FrameCsv.Read(Path.Combine(engine.LastSavedDirectory,"rebocap_frames.csv")).Count);
+                StringAssert.Contains("baseline_restarted",File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"events.csv")));
+            }
+        }
+        [Test] public void PerformerWithoutHmdIgnoresTheIdleHeadset()
+        {
+            var cfg=new AppConfig{skeleton=Skeleton.Mock(),input=InputKind.Synthetic,performerId="MOCK",performerWearsHmd=false,participantId="P01"};var clock=new SessionClock();
+            using(var engine=ConnectedEngine(cfg,clock,directory,out var source))
+            {
+                engine.SetManualAlignment(default);engine.BeginRecording();EmitBaseline(source,clock.Now,200);
+                engine.Tick(clock.Now,Vector3.up,Quaternion.Euler(90,0,0),true);Assert.AreEqual(SessionPhase.RecordingReady,engine.Phase);engine.Stop();
+                var saved=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"meta.json")));
+                Assert.AreEqual(0,saved.start_baseline.hmdSamples);Assert.Greater(saved.start_baseline.samples,150);Assert.AreEqual("",saved.participant_id);
+                StringAssert.DoesNotContain("head_warning",File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"events.csv")));
+            }
+        }
+        [Test] public void DisconnectDuringAlignmentReleasesTheOperator()
+        {
+            var cfg=new AppConfig{skeleton=Skeleton.Mock(),input=InputKind.Synthetic};var clock=new SessionClock();
+            using(var engine=ConnectedEngine(cfg,clock,directory,out var source))
+            {
+                engine.BeginAlignment(true);Assert.IsTrue(engine.Busy);
+                source.Disconnect(clock.Now);engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);
+                Assert.IsFalse(engine.Busy);Assert.IsFalse(engine.Aligned);Assert.IsTrue(engine.History.Exists(e=>e.type=="alignment_cancelled"));
+            }
+        }
         [Test] public void RenderSnapshotPreservesActuallyAppliedStateUntilLogging()
         {
             var cfg=new AppConfig{skeleton=Skeleton.Mock(),input=InputKind.Synthetic,performerId="MOCK"};var clock=new SessionClock();

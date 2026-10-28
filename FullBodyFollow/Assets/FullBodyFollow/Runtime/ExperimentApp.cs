@@ -118,7 +118,9 @@ namespace FullBodyFollow
         }
         public void Stop()
         {
-            Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);Engine.Stop();
+            // A failed final flush must not leave the session running after the operator pressed stop.
+            try{Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
+            finally{Engine.Stop();}
         }
         public void ApplyAppearance()
         {

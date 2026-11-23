@@ -12,7 +12,7 @@ namespace FullBodyFollow
     {
         public int schema_version = 1;
         public string kind, recording_id, participant_id, performer_id, started_utc, completed_utc;
-        public string app_version = "1.0.0", unity_version, sdk_version = "C# SDK v2", coordinate_space = "UnityCoordinate";
+        public string app_version = "1.1.0", unity_version, sdk_version = "C# SDK v2", coordinate_space = "UnityCoordinate";
         public string input_source, registration_axes, room_alignment_method;
         public bool performer_wears_hmd, trial_valid = true, completed;
         public List<string> invalid_reason = new List<string>();
@@ -26,7 +26,9 @@ namespace FullBodyFollow
         public long recording_motion_start_tp_ms;
         public double mean_frame_interval_s, max_frame_interval_s, mean_frame_rate_hz;
         public long received_frames, render_frames;
-        public float camera_near_clip;
+        public float camera_near_clip, camera_far_clip;
+        // Where the per-eye matrices in render_frames.csv come from: EyeMath.XrSource, MockSource or NoSource.
+        public string eye_source = EyeMath.NoSource;
         public List<Marker> markers = new List<Marker>();
     }
     [Serializable] public sealed class Marker { public double time_s; public string label; }
@@ -41,7 +43,36 @@ namespace FullBodyFollow
         public long sourceIndex = -1;
         public int displayRevision;
         public Vector3 headReference;
+        // REBOCAP head joint rotation in room coordinates for the displayed frame.
+        public Quaternion headReferenceRotation = Quaternion.identity;
         public bool headReferenceValid;
+        public EyeViews eyes;
+    }
+    /// <summary>Column layout of render_frames.csv. New columns are only ever appended.</summary>
+    public static class RenderCsv
+    {
+        public static readonly string[] Sides={"other","self"},Eyes={"left","right"},Vertices={"head","lhand","rhand","lfoot","rfoot"};
+        /// <summary>Names of the fifteen points flagged per eye and side: five vertices, then mid_&lt;a&gt;_&lt;b&gt; for the ten edges.</summary>
+        public static string[] PointNames()
+        {
+            var names=new List<string>(Vertices);
+            for(int i=0;i<DisplayState.EdgeCount;i++){var pair=DisplayState.Edge(i);names.Add("mid_"+Vertices[pair.a]+"_"+Vertices[pair.b]);}
+            return names.ToArray();
+        }
+        public static List<string> Header()
+        {
+            var h=new List<string>{"time_s","hmd_valid","hmd_x","hmd_y","hmd_z","hmd_qx","hmd_qy","hmd_qz","hmd_qw","playback_time_s"};
+            foreach(string side in Sides)foreach(string point in Vertices)h.AddRange(Csv.VectorHeaders(side+"_"+point));
+            h.AddRange(new[]{"source_frame_index","head_delta_x","head_delta_y","head_delta_z","head_delta_m","display_state_id","self_shown","other_shown"});
+            // Per-eye record: validity, then each eye's view and projection matrix (row r, column c as m<r><c>), then the in-frustum flags.
+            h.Add("eyes_valid");
+            foreach(string eye in Eyes)foreach(string matrix in new[]{"view","proj"})for(int r=0;r<4;r++)for(int c=0;c<4;c++)h.Add(eye+"_"+matrix+"_m"+r+c);
+            foreach(string eye in Eyes)foreach(string side in Sides)foreach(string point in PointNames())h.Add(eye+"_in_"+side+"_"+point);
+            // Orientation counterpart of head_delta: the REBOCAP head joint rotation (room coordinates) and how the HMD rotation differs from it.
+            h.AddRange(new[]{"rebocap_head_qx","rebocap_head_qy","rebocap_head_qz","rebocap_head_qw","head_yaw_delta_deg","head_angle_delta_deg"});
+            return h;
+        }
+        public static void Matrix(List<string> row,Matrix4x4 m){for(int r=0;r<4;r++)for(int c=0;c<4;c++)row.Add(Csv.Number(m[r,c]));}
     }
     public static class Csv
     {
@@ -105,10 +136,7 @@ namespace FullBodyFollow
             {
                 frames=New("rebocap_frames.csv");render=New("render_frames.csv");events=New("events.csv");
                 frames.WriteLine(FrameCsv.Header());events.WriteLine("time_s,type,data_json");
-                var h=new List<string>{"time_s","hmd_valid","hmd_x","hmd_y","hmd_z","hmd_qx","hmd_qy","hmd_qz","hmd_qw","playback_time_s"};
-                foreach(string side in new[]{"other","self"})foreach(string point in new[]{"head","lhand","rhand","lfoot","rfoot"})h.AddRange(Csv.VectorHeaders(side+"_"+point));
-                h.AddRange(new[]{"source_frame_index","head_delta_x","head_delta_y","head_delta_z","head_delta_m","display_state_id","self_shown","other_shown"});
-                render.WriteLine(string.Join(",",h));SaveMetadata();
+                render.WriteLine(string.Join(",",RenderCsv.Header()));SaveMetadata();
             }
             catch{frames?.Dispose();render?.Dispose();events?.Dispose();throw;}
         }
@@ -131,6 +159,15 @@ namespace FullBodyFollow
             foreach(var v in f.other)Csv.Vector(r,v);foreach(var v in f.self)Csv.Vector(r,v);
             r.Add(f.sourceIndex.ToString(CultureInfo.InvariantCulture));Csv.Vector(r,f.headDelta);
             r.Add(Csv.Number(f.headDelta.magnitude));r.Add(f.displayRevision.ToString(CultureInfo.InvariantCulture));r.Add(f.selfShown?"1":"0");r.Add(f.otherShown?"1":"0");
+            // The matrices are the primary record; the flags are computed here from exactly those matrices and the displayed points.
+            r.Add(f.eyes.valid?"1":"0");
+            foreach(bool right in new[]{false,true}){RenderCsv.Matrix(r,f.eyes.View(right));RenderCsv.Matrix(r,f.eyes.Projection(right));}
+            foreach(bool right in new[]{false,true})foreach(var vertices in new[]{f.other,f.self})
+                foreach(bool inside in EyeMath.Flags(f.eyes,right,Metadata.camera_near_clip,Metadata.camera_far_clip,vertices))r.Add(inside?"1":"0");
+            // NaN marks "not available": no valid pose for the quaternion; additionally no valid HMD pose (or a vertical heading) for the differences.
+            var head=f.headReferenceRotation;float none=float.NaN;bool both=f.hmdValid && f.headReferenceValid;
+            foreach(float v in new[]{head.x,head.y,head.z,head.w})r.Add(Csv.Number(f.headReferenceValid?v:none));
+            r.Add(Csv.Number(both?PoseMath.YawDelta(head,f.hmdRotation):none));r.Add(Csv.Number(both?PoseMath.AngleBetween(head,f.hmdRotation):none));
             render.WriteLine(string.Join(",",r));Metadata.render_frames++;
             if(!double.IsNaN(lastRender)){double dt=f.time-lastRender;totalInterval+=dt;intervals++;Metadata.max_frame_interval_s=Math.Max(Metadata.max_frame_interval_s,dt);}
             lastRender=f.time;

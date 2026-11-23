@@ -28,7 +28,7 @@ namespace FullBodyFollow.Editor
                 throw new InvalidOperationException("Could not select Windows x64.");
 
             PlayerSettings.productName = "FullBodyFollow";
-            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.bundleVersion = "1.1.0";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;

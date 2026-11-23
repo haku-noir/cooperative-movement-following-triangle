@@ -143,6 +143,10 @@ namespace FullBodyFollow
     {
         public float sphereDiameter = .03f, edgeWidth = .01f;
         public Color selfColor = Color.black, otherColor = Color.white;
+        // Midpoint markers: explicit size and per-side colors, logged with the rest of the appearance.
+        // Midpoint lines (inner pentagon) share the edge width and the side color.
+        public float midpointDiameter = .03f;
+        public Color selfMidpointColor = Color.black, otherMidpointColor = Color.white;
         public Color floorColor = new Color(.42f,.42f,.42f), gridColor = new Color(.37f,.37f,.37f), skyColor = new Color(.5f,.5f,.5f);
         public float floorSize = 100, gridSpacing = .5f, gridWidth = .008f;
     }
@@ -161,6 +165,8 @@ namespace FullBodyFollow
         public PlacementMode placement;
         public Vector3 eyeOffset;
         public float discontinuityThreshold = .2f, headWarningThreshold = .05f;
+        // Editor mock only: distance between the two simulated eye viewpoints. Not a measurement of any person or headset.
+        public float mockEyeSeparation = .063f;
         public double countdownSeconds = 3;
         public string registrationAxes = "";
         public bool registrationVerified;
@@ -176,12 +182,15 @@ namespace FullBodyFollow
                 !Enum.IsDefined(typeof(QuaternionOrder),convention.order) || !Enum.IsDefined(typeof(RotationSpace),convention.rotationSpace))
                 throw new ArgumentException("Invalid port or enum setting.");
             PoseMath.RequireFinite(vertices.headOffset);PoseMath.RequireFinite(eyeOffset);
-            foreach(float v in new[]{discontinuityThreshold,headWarningThreshold,appearance.sphereDiameter,appearance.edgeWidth,appearance.floorSize,appearance.gridSpacing,appearance.gridWidth})
+            foreach(float v in new[]{discontinuityThreshold,headWarningThreshold,appearance.sphereDiameter,appearance.edgeWidth,appearance.midpointDiameter,appearance.floorSize,appearance.gridSpacing,appearance.gridWidth})
                 if(!float.IsFinite(v) || v<=0)throw new ArgumentException("Thresholds and visual dimensions must be positive finite values.");
             if(!double.IsFinite(countdownSeconds) || countdownSeconds<0)throw new ArgumentException("Invalid countdown duration.");
             foreach(var side in new[]{display.self,display.other})
-                if(side==null || side.vertices==null || side.edges==null || side.vertices.Length!=5 || side.edges.Length!=10)throw new ArgumentException("Expected five vertices and ten edges per side.");
-            foreach(var color in new[]{appearance.selfColor,appearance.otherColor,appearance.floorColor,appearance.gridColor,appearance.skyColor})
+                if(side==null || side.vertices==null || side.edges==null || side.midpoints==null || side.midlines==null ||
+                    side.vertices.Length!=5 || side.edges.Length!=10 || side.midpoints.Length!=10 || side.midlines.Length!=5)
+                    throw new ArgumentException("Expected five vertices, ten edges, ten midpoints and five midpoint lines per side.");
+            if(!float.IsFinite(mockEyeSeparation) || mockEyeSeparation<0)throw new ArgumentException("Mock eye separation must be a finite nonnegative distance.");
+            foreach(var color in new[]{appearance.selfColor,appearance.otherColor,appearance.selfMidpointColor,appearance.otherMidpointColor,appearance.floorColor,appearance.gridColor,appearance.skyColor})
                 if(!float.IsFinite(color.r) || !float.IsFinite(color.g) || !float.IsFinite(color.b) || color.r<0 || color.r>1 || color.g<0 || color.g>1 || color.b<0 || color.b>1)throw new ArgumentException("Colors require RGB values from zero to one.");
         }
     }

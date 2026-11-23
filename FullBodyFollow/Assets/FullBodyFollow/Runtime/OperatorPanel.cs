@@ -32,7 +32,7 @@ namespace FullBodyFollow
             var e=app.Engine;var c=app.config;
             GUILayout.Label("Full Body Follow  |  "+e.Phase);
             GUILayout.Label("Input: "+(e.Source?.Connected==true?"connected":"disconnected")+" / "+e.ReceiveHz.ToString("F1")+" Hz  |  Render "+(1/Mathf.Max(.0001f,Time.unscaledDeltaTime)).ToString("F1")+" Hz");
-            GUILayout.Label(app.head.Status+"  | Head delta "+e.HeadDelta.magnitude.ToString("F3")+" m");
+            GUILayout.Label(app.head.Status+"  | Head delta "+e.HeadDelta.magnitude.ToString("F3")+" m  | yaw "+(float.IsNaN(e.HeadYawDelta)?"—":e.HeadYawDelta.ToString("F1")+"°"));
             if(e.HeadWarning)GUILayout.Label("WARNING: head/HMD difference exceeds threshold");
             if(!string.IsNullOrEmpty(e.Warning))GUILayout.Label(e.Warning);
             if(!string.IsNullOrEmpty(app.Error)){GUI.color=Color.yellow;GUILayout.Label(app.Error);GUI.color=Color.white;}
@@ -132,17 +132,38 @@ namespace FullBodyFollow
             bool linked=GUILayout.Toggle(c.display.linked,"Link both sides (visibility only)");if(linked!=c.display.linked)e.ChangeDisplay(s=>s.Link(linked,app.selectedOther));
             app.selectedOther=GUILayout.Toolbar(app.selectedOther?1:0,new[]{"Self","Partner"})==1;bool other=app.selectedOther;var side=c.display.Side(other);
             bool enabled=GUILayout.Toggle(side.enabled,"Enable selected side (RMB + O)");if(enabled!=side.enabled)e.ChangeDisplay(s=>s.SetSide(other,enabled));
-            GUILayout.BeginHorizontal();string[] presets={"Points","Outline","All edges","None"};
-            for(int p=0;p<4;p++){int index=p;if(GUILayout.Button(presets[p]))e.ChangeDisplay(s=>s.Preset(index,other));}GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            for(int p=0;p<4;p++){int index=p;if(GUILayout.Button(DisplayState.PresetNames[p]))e.ChangeDisplay(s=>s.Preset(index,other));}GUILayout.EndHorizontal();
+            GUILayout.Label("Stereo-robustness pilot presets (RMB + 5 … 9), applied to the selected side");
+            for(int p=4;p<DisplayState.PresetCount;p++){int index=p;if(GUILayout.Button(DisplayState.PresetNames[p]))e.ChangeDisplay(s=>s.Preset(index,other));}
             GUILayout.Label("Vertices (RMB + H / J / K / N / B)");
-            for(int i=0;i<5;i++){int index=i;bool v=GUILayout.Toggle(side.vertices[i],DisplayState.VertexNames[i]);if(v!=side.vertices[i])e.ChangeDisplay(s=>s.Set(other,false,index,v));}
-            GUILayout.Label("Edges (RMB + F1 … F10)");
-            for(int i=0;i<10;i++){int index=i;var pair=DisplayState.Edge(i);bool v=GUILayout.Toggle(side.edges[i],DisplayState.VertexNames[pair.a]+" — "+DisplayState.VertexNames[pair.b]);if(v!=side.edges[i])e.ChangeDisplay(s=>s.Set(other,true,index,v));}
+            for(int i=0;i<5;i++){int index=i;bool v=GUILayout.Toggle(side.vertices[i],DisplayState.VertexNames[i]);if(v!=side.vertices[i])e.ChangeDisplay(s=>s.Set(other,DisplayElement.Vertex,index,v));}
+            GUILayout.Label("Edges (RMB + F1 … F10)  |  Midpoint markers (RMB + Shift + F1 … F10)");
+            for(int i=0;i<10;i++)
+            {
+                int index=i;GUILayout.BeginHorizontal();
+                bool v=GUILayout.Toggle(side.edges[i],DisplayState.EdgeName(i));if(v!=side.edges[i])e.ChangeDisplay(s=>s.Set(other,DisplayElement.Edge,index,v));
+                bool m=GUILayout.Toggle(side.midpoints[i],"midpoint",GUILayout.Width(90));if(m!=side.midpoints[i])e.ChangeDisplay(s=>s.Set(other,DisplayElement.Midpoint,index,m));
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.Label("Midpoint lines: join the midpoints of two neighbouring perimeter edges (RMB + Ctrl + F1 … F5)");
+            for(int i=0;i<DisplayState.MidlineCount;i++)
+            {
+                int index=i;var pair=DisplayState.Midline(i);
+                bool v=GUILayout.Toggle(side.midlines[i],"mid("+DisplayState.EdgeName(pair.edgeA)+")  –  mid("+DisplayState.EdgeName(pair.edgeB)+")");
+                if(v!=side.midlines[i])e.ChangeDisplay(s=>s.Set(other,DisplayElement.Midline,index,v));
+            }
             Color color=ColorSliders(other?"Partner RGB":"Self RGB",other?c.appearance.otherColor:c.appearance.selfColor);
             if(color!=(other?c.appearance.otherColor:c.appearance.selfColor))e.ChangeColor(other,color);
+            Color midpointColor=ColorSliders(other?"Partner midpoint RGB":"Self midpoint RGB",other?c.appearance.otherMidpointColor:c.appearance.selfMidpointColor);
+            if(midpointColor!=(other?c.appearance.otherMidpointColor:c.appearance.selfMidpointColor))e.ChangeMidpointColor(other,midpointColor);
             // Background is fixed throughout a session; only display visibility and colors vary live.
             GUI.enabled=!e.Busy;string before=JsonUtility.ToJson(c.appearance);
             c.appearance.sphereDiameter=Number("Sphere diameter (m)",c.appearance.sphereDiameter);c.appearance.edgeWidth=Number("Edge width (m)",c.appearance.edgeWidth);
+            c.appearance.midpointDiameter=Number("Midpoint marker diameter (m)",c.appearance.midpointDiameter);
+#if UNITY_EDITOR
+            c.mockEyeSeparation=Mathf.Max(0,Number("Mock eye separation (m, editor mock only)",c.mockEyeSeparation));
+#endif
             c.appearance.floorColor=ColorSliders("Floor RGB",c.appearance.floorColor);c.appearance.gridColor=ColorSliders("Grid RGB",c.appearance.gridColor);c.appearance.skyColor=ColorSliders("Sky RGB",c.appearance.skyColor);
             c.appearance.gridSpacing=Number("Grid spacing (m)",c.appearance.gridSpacing);c.appearance.gridWidth=Number("Grid width (m)",c.appearance.gridWidth);c.appearance.floorSize=Number("Floor size (m)",c.appearance.floorSize);
             if(before!=JsonUtility.ToJson(c.appearance))app.Run(()=>{app.ApplyAppearance();e.AppearanceChanged();});GUI.enabled=true;
@@ -162,8 +183,9 @@ namespace FullBodyFollow
             {
                 e.ChangeDisplay(s=>{s.self=JsonCopy.Of(preset.state.self);s.other=JsonCopy.Of(preset.state.other);s.linked=preset.state.linked;s.revision++;});
                 e.ChangeColor(false,preset.appearance.selfColor);e.ChangeColor(true,preset.appearance.otherColor);
+                e.ChangeMidpointColor(false,preset.appearance.selfMidpointColor);e.ChangeMidpointColor(true,preset.appearance.otherMidpointColor);
             });
-            GUILayout.Label("Keyboard: hold RMB. 1–4 presets; Tab selects side; T links sides. Mock camera: RMB + WASD/QE, mouse look.");
+            GUILayout.Label("Keyboard: hold RMB. 1–4 presets; 5–9 pilot presets; Tab selects side; T links sides. Mock camera: RMB + WASD/QE, mouse look.");
         }
         private void Diagnostics(AppConfig c,SessionEngine e)
         {

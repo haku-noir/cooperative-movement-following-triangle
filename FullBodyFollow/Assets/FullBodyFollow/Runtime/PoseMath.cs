@@ -58,6 +58,19 @@ namespace FullBodyFollow
             if (forward.x * forward.x + forward.z * forward.z < 1e-6f) throw new ArgumentException("Forward direction is vertical; face horizontally for alignment.");
             return Mathf.Atan2(forward.x,forward.z) * Mathf.Rad2Deg;
         }
+        /// <summary>Heading of <paramref name="to"/> minus heading of <paramref name="from"/>, in degrees within ±180; NaN when either faces straight up or down.</summary>
+        public static float YawDelta(Quaternion from, Quaternion to)
+        {
+            Vector3 a = from * Vector3.forward, b = to * Vector3.forward;
+            if (a.x * a.x + a.z * a.z < 1e-6f || b.x * b.x + b.z * b.z < 1e-6f) return float.NaN;
+            return Mathf.DeltaAngle(Mathf.Atan2(a.x,a.z) * Mathf.Rad2Deg, Mathf.Atan2(b.x,b.z) * Mathf.Rad2Deg);
+        }
+        /// <summary>Angle of the rotation taking <paramref name="from"/> to <paramref name="to"/>, 0–180°. Unlike Quaternion.Angle it does not round small angles to zero.</summary>
+        public static float AngleBetween(Quaternion from, Quaternion to)
+        {
+            var d = Quaternion.Inverse(from) * to;
+            return 2 * Mathf.Atan2(new Vector3(d.x,d.y,d.z).magnitude, Mathf.Abs(d.w)) * Mathf.Rad2Deg;
+        }
         public static RoomTransform Align(Vector3 from, float fromYaw, Vector3 to, float toYaw)
         {
             var result = new RoomTransform { yawDegrees = Mathf.DeltaAngle(fromYaw,toYaw) };

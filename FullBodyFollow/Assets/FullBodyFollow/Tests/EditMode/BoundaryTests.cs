@@ -41,8 +41,18 @@ namespace FullBodyFollow.Tests
         [TestCase(0,5,0)] [TestCase(1,5,5)] [TestCase(2,5,10)] [TestCase(3,0,0)]
         public void PresetsAndLinkApplyAllElements(int preset,int expectedVertices,int expectedEdges)
         {
-            var s=new DisplayState();s.Link(true);s.Preset(preset,true);
-            foreach(bool side in new[]{false,true}){int v=0,e=0;for(int i=0;i<5;i++)if(s.Visible(side,false,i))v++;for(int i=0;i<10;i++)if(s.Visible(side,true,i))e++;Assert.AreEqual(expectedVertices,v);Assert.AreEqual(expectedEdges,e);}
+            var s=new DisplayState();s.Link(true);
+            // Midpoints switched on beforehand must be cleared: the four original presets never show them.
+            for(int i=0;i<10;i++)s.Set(true,DisplayElement.Midpoint,i,true);
+            for(int i=0;i<5;i++)s.Set(true,DisplayElement.Midline,i,true);
+            s.Preset(preset,true);
+            foreach(bool side in new[]{false,true})
+            {
+                int v=0,e=0,m=0;for(int i=0;i<5;i++)if(s.Visible(side,DisplayElement.Vertex,i))v++;
+                for(int i=0;i<10;i++){if(s.Visible(side,DisplayElement.Edge,i))e++;if(s.Visible(side,DisplayElement.Midpoint,i))m++;}
+                for(int i=0;i<5;i++)if(s.Visible(side,DisplayElement.Midline,i))m++;
+                Assert.AreEqual(expectedVertices,v);Assert.AreEqual(expectedEdges,e);Assert.AreEqual(0,m);
+            }
         }
         [Test] public void GravityHeadOffsetDoesNotRotateWithHead()
         {
@@ -68,6 +78,11 @@ namespace FullBodyFollow.Tests
         [Test] public void InvalidVisualConfigurationIsRejected()
         {
             var c=new AppConfig();c.display.other.edges=new bool[9];Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
+            c=new AppConfig();c.display.self.midpoints=new bool[9];Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
+            c=new AppConfig();c.display.other.midlines=new bool[10];Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
+            c=new AppConfig();c.mockEyeSeparation=-1;Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
+            c=new AppConfig();c.appearance.midpointDiameter=0;Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
+            c=new AppConfig();c.appearance.otherMidpointColor=new Color(2,0,0);Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
             c=new AppConfig();c.appearance.gridSpacing=0;Assert.Throws<ArgumentException>(()=>c.ValidateSettings());
         }
         [Test] public void MissingMeasurementsAreNotReplacedWithUnapprovedRatios()

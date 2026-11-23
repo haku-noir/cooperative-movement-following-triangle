@@ -41,14 +41,14 @@ namespace FullBodyFollow.Tests
             Assert.That(p.z,Is.EqualTo(4).Within(1e-5));Assert.AreEqual(1,p.y);
             Assert.That(t.yawDegrees,Is.EqualTo(20).Within(1e-5));
         }
-        [Test] public void AllThirtyElementsAreIndependentAndLinkCopiesBothWays()
+        [Test] public void AllSixtyElementsSwitchAndLinkCopiesBothWays()
         {
             var s=new DisplayState();
-            foreach(bool side in new[]{false,true}) foreach(bool edge in new[]{false,true})
-                for(int i=0;i<(edge?10:5);i++){s.Set(side,edge,i,false);Assert.IsFalse(s.Visible(side,edge,i));s.Set(side,edge,i,true);Assert.IsTrue(s.Visible(side,edge,i));}
-            s.Set(false,false,0,false);Assert.IsTrue(s.Visible(false,true,0));
-            s.Link(true);s.Set(true,true,2,false);Assert.IsFalse(s.Visible(false,true,2));
-            s.SetSide(false,false);Assert.IsFalse(s.Visible(true,true,0));
+            foreach(bool side in new[]{false,true}) foreach(DisplayElement element in System.Enum.GetValues(typeof(DisplayElement)))
+                for(int i=0;i<DisplayState.Count(element);i++){s.Set(side,element,i,false);Assert.IsFalse(s.Visible(side,element,i));s.Set(side,element,i,true);Assert.IsTrue(s.Visible(side,element,i));}
+            s.Set(false,DisplayElement.Vertex,0,false);Assert.IsTrue(s.Visible(false,DisplayElement.Edge,0));
+            s.Link(true);s.Set(true,DisplayElement.Edge,2,false);Assert.IsFalse(s.Visible(false,DisplayElement.Edge,2));
+            s.SetSide(false,false);Assert.IsFalse(s.Visible(true,DisplayElement.Edge,0));
         }
         [Test] public void PerimeterUsesExactlyFiveExpectedEdges()
         {

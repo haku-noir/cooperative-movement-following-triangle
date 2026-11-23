@@ -22,6 +22,8 @@ namespace FullBodyFollow
         public Vector3[] Self {get;private set;}=new Vector3[5];
         public Vector3[] Other {get;private set;}=new Vector3[5];
         public Vector3 HeadDelta {get;private set;}
+        // HMD heading minus REBOCAP head heading (degrees); NaN while unavailable. Shown to the operator, never to the participant.
+        public float HeadYawDelta {get;private set;}=float.NaN;
         public bool HeadWarning {get;private set;}
         public string Warning {get;private set;}="";
         public string LastSavedDirectory {get;private set;}="";
@@ -44,12 +46,13 @@ namespace FullBodyFollow
         private readonly List<RawFrame> pending=new List<RawFrame>();
         private readonly List<SourceNotice> notices=new List<SourceNotice>();
         private bool headWarned,finishedPlayback;
-        private float nearClip;
+        private readonly float nearClip,farClip;
+        private readonly string eyeSource;
         private Vector3 lastHeadPosition;
         private Quaternion lastHeadRotation=Quaternion.identity;
         private bool lastHeadValid;
-        public SessionEngine(AppConfig config,SessionClock clock,string outputRoot,float cameraNearClip)
-        {Config=config;Clock=clock;root=outputRoot;nearClip=cameraNearClip;}
+        public SessionEngine(AppConfig config,SessionClock clock,string outputRoot,float cameraNearClip,float cameraFarClip=1000,string eyeSource=EyeMath.NoSource)
+        {Config=config;Clock=clock;root=outputRoot;nearClip=cameraNearClip;farClip=cameraFarClip;this.eyeSource=eyeSource;}
         public void Connect(IPoseSource source)
         {
             RequireIdle();Source?.Dispose();Source=null;Latest=null;LatestPose=null;Aligned=false;Registered=false;
@@ -138,7 +141,7 @@ namespace FullBodyFollow
                 trial_index=Config.trialIndex,started_utc=DateTime.UtcNow.ToString("O"),unity_version=Application.unityVersion,
                 input_source=Config.input.ToString(),performer_wears_hmd=Config.performerWearsHmd,settings=JsonCopy.Of(Config),
                 room_transform=Room,room_alignment_baseline=AlignmentBaseline==null?null:JsonCopy.Of(AlignmentBaseline),
-                room_alignment_method=AlignmentMethod,registration_axes=Config.registrationAxes,camera_near_clip=nearClip};
+                room_alignment_method=AlignmentMethod,registration_axes=Config.registrationAxes,camera_near_clip=nearClip,camera_far_clip=farClip,eye_source=eyeSource};
             writer=new SessionWriter(directory,meta);LastSavedDirectory=directory;
             // The first render may still show the frame received immediately before session creation.
             // Keep that frame as pre-roll so every displayed source index resolves in this session's CSV.
@@ -185,13 +188,14 @@ namespace FullBodyFollow
                 PlaybackTime=Math.Min(now-playStart,clipEnd-clipStart);Other=playback.Sample(clipStart+PlaybackTime,placement);
                 finishedPlayback=now-playStart>=clipEnd-clipStart;
             }
-            UpdateHeadDelta(hmd,hmdValid);
+            UpdateHeadDelta(hmd,hmdRotation,hmdValid);
             if(Latest!=null && now-Latest.recvTime>1)Warning="No recent REBOCAP frames (over one second).";
         }
         // While a performer records without an HMD, the idle headset must not feed baselines or head warnings.
         private bool HmdInUse(bool hmdValid)=>hmdValid && (writer==null || writer.Metadata.kind!="recording" || Config.performerWearsHmd);
-        private void UpdateHeadDelta(Vector3 hmd,bool hmdValid)
+        private void UpdateHeadDelta(Vector3 hmd,Quaternion hmdRotation,bool hmdValid)
         {
+            HeadYawDelta=LatestPose!=null && hmdValid?PoseMath.YawDelta(Room.Apply(LatestPose.rotations[15]),hmdRotation):float.NaN;
             if(LatestPose!=null && hmdValid)
             {
                 HeadDelta=hmd-Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset);
@@ -258,12 +262,13 @@ namespace FullBodyFollow
         {
             return new RenderFrame {playbackTime=PlaybackTime,self=(Vector3[])Self.Clone(),other=(Vector3[])Other.Clone(),sourceIndex=Latest?.index??-1,
                 displayRevision=Config.display.revision,selfShown=SelfShown && Config.display.self.enabled,otherShown=OtherShown && Config.display.other.enabled,
-                headReferenceValid=LatestPose!=null,headReference=LatestPose==null?Vector3.zero:Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset)};
+                headReferenceValid=LatestPose!=null,headReference=LatestPose==null?Vector3.zero:Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset),
+                headReferenceRotation=LatestPose==null?Quaternion.identity:Room.Apply(LatestPose.rotations[15])};
         }
-        public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid,RenderFrame captured=null)
+        public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid,RenderFrame captured=null,EyeViews eyes=default)
         {
             if(writer==null)return;
-            var frame=captured??CaptureRender();frame.time=time;frame.hmdPosition=hmd;frame.hmdRotation=rotation;frame.hmdValid=hmdValid;
+            var frame=captured??CaptureRender();frame.time=time;frame.hmdPosition=hmd;frame.hmdRotation=rotation;frame.hmdValid=hmdValid;frame.eyes=eyes;
             frame.headDelta=hmdValid && frame.headReferenceValid?hmd-frame.headReference:Vector3.zero;
             if(writer.Metadata.kind!="recording" || Config.performerWearsHmd)
                 writer.Render(frame);
@@ -276,6 +281,11 @@ namespace FullBodyFollow
         public void ChangeColor(bool other,Color color)
         {
             if(other)Config.appearance.otherColor=color;else Config.appearance.selfColor=color;
+            Config.display.revision++;Event("color_changed",JsonUtility.ToJson(new VisualEvent{state=Config.display,appearance=Config.appearance}));
+        }
+        public void ChangeMidpointColor(bool other,Color color)
+        {
+            if(other)Config.appearance.otherMidpointColor=color;else Config.appearance.selfMidpointColor=color;
             Config.display.revision++;Event("color_changed",JsonUtility.ToJson(new VisualEvent{state=Config.display,appearance=Config.appearance}));
         }
         public void AppearanceChanged(){Config.display.revision++;Event("appearance_changed",JsonUtility.ToJson(new VisualEvent{state=Config.display,appearance=Config.appearance}));}

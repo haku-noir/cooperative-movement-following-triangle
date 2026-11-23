@@ -1,7 +1,7 @@
 # FullBodyFollow
 
 全身5点（頭・両手・両足）の記録・再生・追従を行う PC VR アプリです。
-要求仕様は [`../docs/fullbody_follow_spec.md`](../docs/fullbody_follow_spec.md)。旧 `My project` の実装には依存しません。
+要求仕様は [`../docs/fullbody_follow_spec.md`](../docs/fullbody_follow_spec.md) と、立体視のロバスト性の予備実験の追補 [`../docs/stereo_robustness_pilot_spec.md`](../docs/stereo_robustness_pilot_spec.md)。旧 `My project` の実装には依存しません。
 
 ## 環境と開き方
 
@@ -25,6 +25,7 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 
 `Full Body Follow > One Minute Check (record then follow)` を実行してください。
 シーン生成 → Play → 合成入力 → 3秒位置合わせ → 3秒開始姿勢 → 約5秒記録 → 保存・読込 → 3秒開始姿勢 → カウントダウン → 追従 → ログ保存を自動で行います。
+追従中は、予備実験用のプリセット「点＋線＋中点」を両側に適用し（見分けやすいよう色も変えます）、モックの視点を回して、頂点と中点が模擬の左右の目の視錐台を出入りするようにします。
 成功・失敗は Console と `Logs/quick-check-result.json` に出ます。描画画像は `Logs/mock-mirror.png` です。
 実験条件の割付や追従誤差の解析は行いません。
 
@@ -54,8 +55,9 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 - **Record**：演者IDとHMD着用の有無 → `Prepare recording` → 3秒静止 → `Start motion recording` → マーカー → `STOP AND SAVE`。
 - **Follow**：被験者ID・試行番号 → 録画を選ぶ → 再生区間を秒で入力 → 配置方式 → `Prepare following`。
   開始姿勢の3秒間とカウントダウン中は相手を表示しません。開始姿勢合わせは骨盤の水平位置と yaw のみで、鉛直移動・拡大縮小はしません。
-- **Display**：自分／相手の側全体、各5頂点、各10辺を独立に切替できます。連動は表示ON/OFFのみで、色は側ごとに設定します。
-  組込みプリセットは点のみ・外周・全辺・なし。任意の表示状態と色を JSON に追加・保存できます。
+- **Display**：自分／相手の側全体、各5頂点、各10辺、各辺の中点のマーカー（10個）、中点を結ぶ線（外周で隣り合う辺の中点どうしを結ぶ5本）を独立に切替できます。連動は表示ON/OFFのみで、色は側ごとに設定します。
+  中点のマーカーの色は側の色とは別の設定値です（初期値は側の色と同じ）。側の色を変えても中点のマーカーの色は変わりません。中点を結ぶ線は辺と同じ太さ・同じ色です。
+  組込みプリセットは点のみ・外周・全辺・なしと、予備実験用の5つ（点のみ／線のみ／線＋中点／点＋線／点＋線＋中点）。どれも選択中の側に適用します（連動中は両側）。任意の表示状態と色を JSON に追加・保存できます。
   試行中のON/OFF・色変更は時刻と変更後の全状態を事象ログに残します。床・寸法の変更は試行外に限定します。
 - **Check**：生の24四元数、骨盤位置、接地点、コールバックスレッド番号を確認し、診断ログを保存します。
 
@@ -70,10 +72,13 @@ HMDには操作パネル・ドリフト警告を表示しません。
 | R | 記録の準備／静止完了後の動作開始 |
 | Space | 停止・保存 |
 | M | マーカー |
-| 1〜4 | 選択側の組込みプリセット |
+| 1〜4 | 選択側の組込みプリセット（点のみ・外周・全辺・なし） |
+| 5〜9 | 選択側の予備実験用プリセット（点のみ／線のみ／線＋中点／点＋線／点＋線＋中点） |
 | Tab / O / T | 自分・相手の選択／側全体ON/OFF／連動 |
 | H・J・K・N・B | 頭・左手・右手・左足・右足 |
 | F1〜F10 | パネルと同じ順の10辺 |
+| Shift ＋ F1〜F10 | 同じ順の辺の中点のマーカー |
+| Ctrl ＋ F1〜F5 | パネルと同じ順の、中点を結ぶ線 |
 | WASD / Q・E / マウス | モックのみ：移動／上下／視点回転 |
 
 ## 入力源とファイル
@@ -97,17 +102,25 @@ REBOCAP・合成（Tポーズ／正弦波／足踏み）・録画ファイル入
 `self_shown` / `other_shown` と表示状態番号を併記し、要素単位の表示は開始設定＋変更事象から復元できます。
 追従ログの5頂点は配置後の値です。非表示時にも計算値を残し、表示有無はフラグで区別します。
 時刻は同一セッションの Stopwatch、HMD姿勢・頭部差・平均／最大フレーム間隔も保存します。
+
+`render_frames.csv` の末尾には、片目ごとの記録があります（`eyes_valid`、左右の目の視点行列 `left_view_m00`…・射影行列 `left_proj_m00`…、内外フラグ `<目>_in_<側>_<点>`）。
+フラグは、その行の行列とその行の5頂点（中点は両端の平均）から計算した「点が描画の視錐台の内（1）か外（0）か」で、表示の ON/OFF とは無関係に15点すべてに付きます。
+HMD のレンズ越しに実際に見える範囲は描画の視錐台より狭く、その差は実機で確かめる必要があります。行列の取得元は `meta.json` の `eye_source`（実機 `xr_stereo_camera`／モック `mock_offset_from_camera`）です。
+モックの左右の目は、カメラから左右に `mockEyeSeparation`／2 ずらした2視点で、実機の左右非対称の視錐台は再現しません。列の定義は追補の §6 を参照してください。
+
+その後ろに、頭の向きの差があります（`rebocap_head_qx`〜`qw`：部屋の座標での REBOCAP の頭の関節の回転、`head_yaw_delta_deg`：HMD の yaw − REBOCAP の頭の yaw、`head_angle_delta_deg`：2つの回転の間の角度）。
+値が無い行は `NaN` です。yaw の差は操作パネルの上部にも表示します。位置合わせの直後はほぼ 0 で、REBOCAP の方位のドリフトがここに現れます。定義は仕様書 §3.3・§7.2。
 停止した試行が無効でも削除しません。未完了の場合は `completed=false` が残ります。
 
 ## 検証とビルド
 
-- `Window > General > Test Runner > EditMode`：FK、座標合わせ、頂点定義、表示状態、記録往復、補間、キュー、無効化など。
+- `Window > General > Test Runner > EditMode`：FK、座標合わせ、頂点定義、表示状態（中点のマーカー・中点を結ぶ線・プリセットを含む）、片目ごとの記録、記録往復、補間、キュー、無効化など。
 - `Full Body Follow > Validate Basic Project Settings`：Windows/OpenXR/Input System の検査。
 - `Full Body Follow > Build Windows x64 Player`：`Builds/Windows/FullBodyFollow.exe`。
 - `Full Body Follow > One Minute Check (record then follow)`：モックの統合確認。
 - PowerShell `./Tools/Validate.ps1`：SDK の確認→EditMode テスト→統合確認→Windowsビルドを順に実行。
-- Python `python ./Tools/audit_smoke_logs.py`：直近のモック確認の生ログ・描画ログ・補間・表示状態を照合。
+- Python `python ./Tools/audit_smoke_logs.py`：直近のモック確認の生ログ・描画ログ・補間・表示状態を照合。片目ごとの内外フラグを、記録した行列と位置から計算し直して照合し、「辺の両端が外・中点が内」の行数を報告。
 
-2026-10-28 の検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
+2026-10-28 と 2026-11-23 の検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
 
 `Library`、`Logs`、`Builds`、REBOCAP SDK と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。

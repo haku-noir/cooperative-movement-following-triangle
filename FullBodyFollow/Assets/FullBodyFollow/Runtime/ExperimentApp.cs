@@ -35,13 +35,14 @@ namespace FullBodyFollow
                 throw new InvalidOperationException("Mock mode is editor-only.");
 #endif
             }
-            head.mock=editorMock;clock=new SessionClock();Engine=new SessionEngine(config,clock,DataRoot,head.headCamera.nearClipPlane);
+            head.mock=editorMock;clock=new SessionClock();Engine=NewEngine();
             floorMaterial=new Material(floor.sharedMaterial);floor.sharedMaterial=floorMaterial;
             Mirror=new RenderTexture(1280,720,24){name="Operator HMD mirror"};Mirror.Create();mirrorCamera.targetTexture=Mirror;mirrorCamera.stereoTargetEye=StereoTargetEyeMask.None;
             selfView.Initialize();otherView.Initialize();ApplyAppearance();
             if(editorMock)Run(Connect);
             Application.onBeforeRender+=BeforeRender;
         }
+        private SessionEngine NewEngine()=>new SessionEngine(config,clock,DataRoot,head.headCamera.nearClipPlane,head.headCamera.farClipPlane,editorMock?EyeMath.MockSource:EyeMath.XrSource);
         public void ValidateReferences()
         {
             if(head==null || head.headCamera==null || selfView==null || otherView==null || mirrorCamera==null || floor==null || floor.sharedMaterial==null || selfView.unlitShader==null || otherView.unlitShader==null)
@@ -90,13 +91,18 @@ namespace FullBodyFollow
             if(k.digit2Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(1,selectedOther));
             if(k.digit3Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(2,selectedOther));
             if(k.digit4Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(3,selectedOther));
+            // 5–9: stereo-robustness pilot presets, applied to the selected side like 1–4.
+            var pilotKeys=new[]{Key.Digit5,Key.Digit6,Key.Digit7,Key.Digit8,Key.Digit9};
+            for(int i=0;i<5;i++){int preset=4+i;if(k[pilotKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(preset,selectedOther));}
             if(k.tabKey.wasPressedThisFrame)selectedOther=!selectedOther;
             if(k.oKey.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.SetSide(selectedOther,!s.Side(selectedOther).enabled));
             if(k.tKey.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Link(!s.linked,selectedOther));
             var vertexKeys=new[]{Key.H,Key.J,Key.K,Key.N,Key.B};
-            for(int i=0;i<5;i++){int index=i;if(k[vertexKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,false,index,!s.Side(selectedOther).vertices[index]));}
+            for(int i=0;i<5;i++){int index=i;if(k[vertexKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,DisplayElement.Vertex,index,!s.Side(selectedOther).vertices[index]));}
+            // F1–F10 toggle the edge; with Shift held, that edge's midpoint marker; with Ctrl held, F1–F5 toggle the midpoint lines.
             var edgeKeys=new[]{Key.F1,Key.F2,Key.F3,Key.F4,Key.F5,Key.F6,Key.F7,Key.F8,Key.F9,Key.F10};
-            for(int i=0;i<10;i++){int index=i;if(k[edgeKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,true,index,!s.Side(selectedOther).edges[index]));}
+            var element=k.ctrlKey.isPressed?DisplayElement.Midline:k.shiftKey.isPressed?DisplayElement.Midpoint:DisplayElement.Edge;
+            for(int i=0;i<DisplayState.Count(element);i++){int index=i;if(k[edgeKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,element,index,!s.Side(selectedOther).Elements(element)[index]));}
         }
         private void LateUpdate()
         {
@@ -113,7 +119,8 @@ namespace FullBodyFollow
             if(Engine==null || lastLoggedFrame==Time.frameCount)return;
             head.UpdateTracking();mirrorCamera.transform.SetPositionAndRotation(head.transform.position,head.transform.rotation);
             lastLoggedFrame=Time.frameCount;
-            try{Engine.LogRender(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid,rendered);}
+            // Eye matrices are read after the tracking update, so they belong to the pose logged in the same row.
+            try{Engine.LogRender(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid,rendered,head.CaptureEyes(config.mockEyeSeparation,mirrorCamera.projectionMatrix));}
             catch(Exception e){Error=e.Message;}
         }
         public void Stop()
@@ -125,7 +132,7 @@ namespace FullBodyFollow
         public void ApplyAppearance()
         {
             var a=config.appearance;
-            if(a.sphereDiameter<=0 || a.edgeWidth<=0 || a.floorSize<=0 || a.gridSpacing<=0 || a.gridWidth<=0)throw new ArgumentException("Appearance sizes must be positive.");
+            if(a.sphereDiameter<=0 || a.edgeWidth<=0 || a.midpointDiameter<=0 || a.floorSize<=0 || a.gridSpacing<=0 || a.gridWidth<=0)throw new ArgumentException("Appearance sizes must be positive.");
             head.headCamera.clearFlags=mirrorCamera.clearFlags=CameraClearFlags.SolidColor;
             head.headCamera.backgroundColor=mirrorCamera.backgroundColor=a.skyColor;
             floor.transform.localScale=new Vector3(a.floorSize/10,1,a.floorSize/10);
@@ -140,7 +147,7 @@ namespace FullBodyFollow
 #if !UNITY_EDITOR
             if(loaded.input!=InputKind.Rebocap || loaded.skeleton.mockOnly)throw new InvalidOperationException("A built player requires measured real-device settings.");
 #endif
-            Engine.Dispose();config=loaded;Engine=new SessionEngine(config,clock,DataRoot,head.headCamera.nearClipPlane);ApplyAppearance();
+            Engine.Dispose();config=loaded;Engine=NewEngine();ApplyAppearance();
         }
         private void OnDestroy()
         {

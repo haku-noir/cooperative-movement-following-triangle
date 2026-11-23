@@ -63,6 +63,19 @@ namespace FullBodyFollow
             if(TrackingValid){transform.localPosition=position;transform.localRotation=rotation;}
             Status=TrackingValid?"OpenXR / Floor / tracked":"Waiting for valid HMD pose and Floor origin";
         }
+        /// <summary>
+        /// The two eyes' matrices for the frame about to be rendered. On the device these are the stereo camera's own
+        /// matrices; in the editor mock they are two viewpoints displaced sideways from the desktop camera.
+        /// Call after UpdateTracking so the camera pose is the one used for this frame.
+        /// </summary>
+        public EyeViews CaptureEyes(float mockEyeSeparation,Matrix4x4 mockProjection)
+        {
+            if(mock)return EyeMath.Offset(transform.position,transform.rotation,mockEyeSeparation,mockProjection);
+            if(!headCamera.stereoEnabled)return default;
+            return new EyeViews{valid=true,
+                leftView=headCamera.GetStereoViewMatrix(Camera.StereoscopicEye.Left),leftProjection=headCamera.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left),
+                rightView=headCamera.GetStereoViewMatrix(Camera.StereoscopicEye.Right),rightProjection=headCamera.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right)};
+        }
         private void OnDestroy()
         {
             if(mock)return;var manager=XRGeneralSettings.Instance?.Manager;

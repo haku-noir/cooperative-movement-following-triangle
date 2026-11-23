@@ -38,7 +38,7 @@ namespace FullBodyFollow.Tests
         {
             var meta=Meta();using(var w=new SessionWriter(directory,meta))
             {
-                var s=new DisplayState();s.Set(false,false,0,false);w.Event(.1,"display_changed",JsonUtility.ToJson(s));
+                var s=new DisplayState();s.Set(false,DisplayElement.Vertex,0,false);w.Event(.1,"display_changed",JsonUtility.ToJson(s));
                 w.Invalidate("disconnected",.2);w.Finish(.3);
             }
             var saved=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(directory,"meta.json")));
@@ -66,7 +66,7 @@ namespace FullBodyFollow.Tests
                 var source=new TestSource();engine.Connect(source);source.Emit(RawFrame.Identity(Vector3.up,100));engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);
                 engine.SetManualAlignment(default);engine.BeginRecording();
                 engine.LogRender(clock.Now,Vector3.up,Quaternion.identity,true);
-                engine.ChangeColor(false,Color.red);engine.ChangeDisplay(s=>s.Set(true,true,2,true));
+                engine.ChangeColor(false,Color.red);engine.ChangeDisplay(s=>s.Set(true,DisplayElement.Edge,2,true));
                 source.Emit(RawFrame.Identity(Vector3.up+Vector3.right,200));source.Disconnect(clock.Now);engine.Tick(clock.Now,Vector3.up,Quaternion.identity,true);engine.Stop();
                 var saved=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(engine.LastSavedDirectory,"meta.json")));
                 CollectionAssert.Contains(saved.invalid_reason,"discontinuity");CollectionAssert.Contains(saved.invalid_reason,"disconnected");

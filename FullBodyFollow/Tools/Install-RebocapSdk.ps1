@@ -101,7 +101,7 @@ $taskFolderImporter = "folderAsset: yes`nDefaultImporter:`n  externalObjects: {}
 $taskPluginImporter = @'
 PluginImporter:
   externalObjects: {}
-  serializedVersion: 3
+  serializedVersion: 2
   iconMap: {}
   executionOrder: {}
   defineConstraints: []

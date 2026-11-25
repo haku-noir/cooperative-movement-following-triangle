@@ -90,17 +90,18 @@ namespace FullBodyFollow
     }
     public sealed class RebocapSource : QueuedSource
     {
-        private readonly SessionClock clock;private readonly uint port;private RebocapWsSdk.RebocapWsSdk sdk;
+        private readonly SessionClock clock;private readonly uint port;private readonly long uid;private RebocapWsSdk.RebocapWsSdk sdk;
         private volatile bool closing;
-        public RebocapSource(SessionClock clock,uint port){this.clock=clock;this.port=port;}
+        public RebocapSource(SessionClock clock,uint port,long uid=1){this.clock=clock;this.port=port;this.uid=uid;}
         public override void Start()
         {
             if(port==0 || port>65535)throw new ArgumentException("Port must be 1–65535.");
             closing=false;sdk=new RebocapWsSdk.RebocapWsSdk(CoordinateSpaceType.UnityCoordinate);
             sdk.SetPoseMsgCallback(OnPose);sdk.SetExceptionCloseCallback(OnDisconnect);
-            // Keep the SDK's default client name, as in the official example; whether the client authenticates by name is unverified.
-            int result=sdk.Open(port);
-            if(result!=0){Dispose();throw new InvalidOperationException("REBOCAP Open returned "+result+" (1=state, 2=connection, 3=authentication).");}
+            // The client rejects other names and a connection id that is already in use (observed 2026-11-25:
+            // "reborn_app" with id 1 opens, id 0 is taken by the client's own 3D view, other names return 3).
+            int result=sdk.Open(port,"reborn_app",uid);
+            if(result!=0){Dispose();throw new InvalidOperationException("REBOCAP Open returned "+result+" (1=state, 2=connection: is the client running in PC mode on this port?, 3=authentication: connection id "+uid+" may be in use; try another SDK connection id).");}
             connected=true;
         }
         private void OnPose(PoseMsg msg,RebocapWsSdk.RebocapWsSdk self)

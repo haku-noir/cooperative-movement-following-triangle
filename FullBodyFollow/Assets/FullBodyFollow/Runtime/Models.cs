@@ -215,6 +215,9 @@ namespace FullBodyFollow
     [Serializable] public sealed class AppConfig
     {
         public uint port = 7690;
+        // Connection id passed to the REBOCAP SDK. The client accepts one connection per id, and its own 3D view
+        // already uses 0 (observed 2026-11-25 with the client installed on 2025-12-03), so the default is 1.
+        public long sdkUid = 1;
         public InputKind input = InputKind.Rebocap;
         public MotionKind motion = MotionKind.Sine;
         public PoseConvention convention = new PoseConvention();

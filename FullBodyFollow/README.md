@@ -43,6 +43,7 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
    入力は、ブラウザの入力ツール [`Tools/body_measure.html`](Tools/body_measure.html) が便利です。ダブルクリックで開き、図を見ながら入力して「エクスポート」で JSON を保存し、`Setup` の「Landmarks JSON」にそのファイルを指定して（エディタでは `Browse…` で選べます）「Import landmarks JSON and build 24 offsets」を押します。エクスポートしたファイルはリポジトリに入れないでください。
    目印の探し方、換算の式、取り決め（背骨の 4 等分など）は仕様書 §2.4.1 を参照してください。どこを測るかの図は [`../docs/images/body_landmarks.svg`](../docs/images/body_landmarks.svg) です。
 5. `Connect input` を押します。ポートは既定7690。クライアントでポートが繰り上がった場合は合わせてください。
+   `SDK connection id` は既定の 1 のままにします。クライアントは同じ番号の接続を 1 つしか受けず、0 はクライアント自身の 3D 表示が使っています。`Open returned 3` が出たら別の番号にします。
 6. 実機で四元数の成分順・Local/Global・軸方向を確認します。未確認時は `Check > Start diagnostic raw capture` で生データを保存できます。
 7. クライアント設定のチェックリストを入力します。`Read REBOCAP client settings` を押すと、クライアントの保存ファイルから読めた項目が入ります（読めなかった項目は下に表示されます）。クライアントの画面と見比べ、残りを手で入れてから `I checked these values in PC mode` にチェックします。登録 axes を明示し、`Register measured skeleton + 12 foot contacts` を実行します。
 8. 仕様書 §10 の確認後にだけ、成分順等と骨格登録の「verified」にチェックし、確認内容を保存します。未確認のまま本番の記録・追従は開始できません。

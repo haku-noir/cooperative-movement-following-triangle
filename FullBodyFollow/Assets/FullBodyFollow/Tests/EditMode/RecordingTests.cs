@@ -21,6 +21,16 @@ namespace FullBodyFollow.Tests
             var back=Recording.Load(directory).frames[0];Assert.AreEqual(f.index,back.index);Assert.AreEqual(f.recvTime,back.recvTime);
             Assert.AreEqual(f.tpMs,back.tpMs);Assert.AreEqual(f.trans,back.trans);CollectionAssert.AreEqual(f.q,back.q);Assert.AreEqual(19,back.callbackThreadId);
         }
+        [Test] public void DiagnosticCaptureCanBeReplayedAsInputButNotChosenAsPartner()
+        {
+            var meta=Meta();meta.kind="diagnostic";meta.start_baseline=null;
+            var a=RawFrame.Identity(Vector3.up,1000);var b=RawFrame.Identity(Vector3.up,1016);b.index=1;
+            using(var writer=new SessionWriter(directory,meta)){writer.Frame(a,new Vector3[5]);writer.Frame(b,new Vector3[5]);writer.Finish(3);}
+            Assert.AreEqual(2,Recording.LoadForReplay(directory).frames.Count);
+            Assert.Throws<InvalidDataException>(()=>Recording.Load(directory));
+            meta.kind="trial";File.WriteAllText(Path.Combine(directory,"meta.json"),JsonUtility.ToJson(meta));
+            Assert.Throws<InvalidDataException>(()=>Recording.LoadForReplay(directory));
+        }
         [Test] public void PlaybackUsesTpAndInterpolatesAfterRecomputingDefinitions()
         {
             var a=RawFrame.Identity(Vector3.zero,1000);var b=RawFrame.Identity(Vector3.right*2,2000);a.recvTime=40;b.recvTime=99;

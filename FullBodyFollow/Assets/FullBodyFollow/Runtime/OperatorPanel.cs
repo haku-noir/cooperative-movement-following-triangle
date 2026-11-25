@@ -77,7 +77,7 @@ namespace FullBodyFollow
             c.input=(InputKind)GUILayout.Toolbar((int)c.input,new[]{"REBOCAP","Synthetic","File"});
 #endif
             if(c.input==InputKind.Synthetic)c.motion=(MotionKind)GUILayout.Toolbar((int)c.motion,new[]{"T pose","Sine","Stepping"});
-            if(c.input==InputKind.File)c.replayDirectory=Text("Input recording directory",c.replayDirectory);
+            if(c.input==InputKind.File)c.replayDirectory=Text("Input directory (a recordings/ or diagnostics/ folder)",c.replayDirectory);
             float port=Number("WebSocket port",c.port);if(port>=1 && port<=65535)c.port=(uint)port;
             c.sdkUid=(long)Number("SDK connection id (0 is used by the client's 3D view)",c.sdkUid);
             c.convention.order=(QuaternionOrder)GUILayout.Toolbar((int)c.convention.order,new[]{"x y z w","w x y z"});

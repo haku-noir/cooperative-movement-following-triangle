@@ -192,6 +192,17 @@ namespace FullBodyFollow
     {
         public SessionMetadata meta;
         public List<RawFrame> frames;
+        /// <summary>
+        /// Loads raw frames to feed them back through the editor's File input, for looking at a capture afterwards.
+        /// Unlike Load, it also accepts a diagnostic capture (no baseline). It is never used to choose a partner for a trial.
+        /// </summary>
+        public static Recording LoadForReplay(string directory)
+        {
+            var r=new Recording {meta=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(directory,"meta.json"))),frames=FrameCsv.Read(Path.Combine(directory,"rebocap_frames.csv"))};
+            if(r.meta==null || r.meta.schema_version!=1 || (r.meta.kind!="recording" && r.meta.kind!="diagnostic") || r.meta.settings==null)throw new InvalidDataException("Not a recording or diagnostic capture.");
+            if(r.frames.Count<2)throw new InvalidDataException("Capture needs at least two frames.");
+            r.meta.settings.skeleton.Validate();return r;
+        }
         public static Recording Load(string directory)
         {
             var r=new Recording {meta=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(directory,"meta.json"))),frames=FrameCsv.Read(Path.Combine(directory,"rebocap_frames.csv"))};

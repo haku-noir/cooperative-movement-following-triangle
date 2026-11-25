@@ -64,7 +64,7 @@ namespace FullBodyFollow
             }
             else if(config.input==InputKind.File)
             {
-                var recording=Recording.Load(config.replayDirectory);config.skeleton=JsonCopy.Of(recording.meta.settings.skeleton);config.convention=JsonCopy.Of(recording.meta.settings.convention);
+                var recording=Recording.LoadForReplay(config.replayDirectory);config.skeleton=JsonCopy.Of(recording.meta.settings.skeleton);config.convention=JsonCopy.Of(recording.meta.settings.convention);
                 source=new FileSource(clock,recording.frames);
             }
             else source=new RebocapSource(clock,config.port,config.sdkUid);

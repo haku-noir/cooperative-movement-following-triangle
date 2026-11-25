@@ -198,6 +198,8 @@ namespace FullBodyFollow
         /// </summary>
         public static Recording LoadForReplay(string directory)
         {
+            if(string.IsNullOrWhiteSpace(directory) || !File.Exists(Path.Combine(directory,"meta.json")))
+                throw new InvalidDataException("Choose one session folder inside recordings/ or diagnostics/ (the folder that contains meta.json), not the output folder itself.");
             var r=new Recording {meta=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(directory,"meta.json"))),frames=FrameCsv.Read(Path.Combine(directory,"rebocap_frames.csv"))};
             if(r.meta==null || r.meta.schema_version!=1 || (r.meta.kind!="recording" && r.meta.kind!="diagnostic") || r.meta.settings==null)throw new InvalidDataException("Not a recording or diagnostic capture.");
             if(r.frames.Count<2)throw new InvalidDataException("Capture needs at least two frames.");

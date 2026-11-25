@@ -39,6 +39,9 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
    各幅は左右全幅、`collarWidth` は左右 Collar 関節間の幅、`collarRise` は Spine3→Collar の上向き距離、`shoulderRise` は Collar→Shoulder の上向き距離です。
    `hipDrop` は Pelvis→Hip の下向き距離、`ankleToToe` は Ankle→Foot の前向き距離、`heelBehindAnkle` は足首から踵後端までの後ろ向き距離です。
    寸法入力からは左右対称の骨格を作ります。非対称な骨格は24 offsetの JSON で指定できます。
+   関節の間の長さは体の外から測りにくいので、**体表の目印から入れる方法**があります。「Enter surface landmarks instead」を ON にし、床からの高さ（外くるぶし A・膝の関節のすき間 B・大転子 C・第 7 頸椎 D・肩峰 E・耳の穴 F・身長）、左右の幅（肩峰・上前腸骨棘・鎖骨の内側の端）、メジャーの長さ（上腕・前腕・手・足）を入れて「Compute the 22 fields and build 24 offsets」を押します。
+   入力は、ブラウザの入力ツール [`Tools/body_measure.html`](Tools/body_measure.html) が便利です。ダブルクリックで開き、図を見ながら入力して「エクスポート」で JSON を保存し、`Setup` の「Landmarks JSON」にそのファイルを指定して（エディタでは `Browse…` で選べます）「Import landmarks JSON and build 24 offsets」を押します。エクスポートしたファイルはリポジトリに入れないでください。
+   目印の探し方、換算の式、取り決め（背骨の 4 等分など）は仕様書 §2.4.1 を参照してください。どこを測るかの図は [`../docs/images/body_landmarks.svg`](../docs/images/body_landmarks.svg) です。
 5. `Connect input` を押します。ポートは既定7690。クライアントでポートが繰り上がった場合は合わせてください。
 6. 実機で四元数の成分順・Local/Global・軸方向を確認します。未確認時は `Check > Start diagnostic raw capture` で生データを保存できます。
 7. クライアント設定のチェックリストを入力します。登録 axes を明示し、`Register measured skeleton + 12 foot contacts` を実行します。

@@ -89,6 +89,47 @@ namespace FullBodyFollow.Tests
         {
             Assert.Throws<ArgumentException>(()=>Skeleton.FromMeasurements(new BodyMeasurements{height=1.7f}));
         }
+        private static LandmarkMeasurements Landmarks()=>new LandmarkMeasurements{stature=1.70f,ankleHeight=.07f,kneeHeight=.46f,trochanterHeight=.88f,c7Height=1.44f,acromionHeight=1.38f,earHeight=1.57f,
+            acromionBreadth=.38f,asisBreadth=.24f,sternalBreadth=.05f,upperArm=.30f,forearm=.25f,hand=.09f,footLength=.25f,footWidth=.10f,heelBehindAnkle=.05f,ankleToToe=.13f};
+        [Test] public void LandmarkHeightsAndBreadthsAreReproducedByTheSkeleton()
+        {
+            var l=Landmarks();var m=l.ToBodyMeasurements();var s=Skeleton.FromMeasurements(m);var p=PoseMath.RegistrationPose(s).positions;
+            Assert.That(p[7].y,Is.EqualTo(l.ankleHeight).Within(1e-5));Assert.That(p[8].y,Is.EqualTo(l.ankleHeight).Within(1e-5));
+            Assert.That(p[4].y,Is.EqualTo(l.kneeHeight).Within(1e-5));Assert.That(p[1].y,Is.EqualTo(l.trochanterHeight).Within(1e-5));
+            Assert.That(p[0].y,Is.EqualTo(l.trochanterHeight).Within(1e-5));Assert.That(p[12].y,Is.EqualTo(l.c7Height).Within(1e-5));
+            Assert.That(p[15].y,Is.EqualTo(l.earHeight).Within(1e-5));Assert.That(p[16].y,Is.EqualTo(l.acromionHeight).Within(1e-5));
+            Assert.That(p[17].x-p[16].x,Is.EqualTo(l.acromionBreadth).Within(1e-5));Assert.That(p[2].x-p[1].x,Is.EqualTo(l.asisBreadth).Within(1e-5));
+            Assert.That(p[14].x-p[13].x,Is.EqualTo(l.sternalBreadth).Within(1e-5));
+            Assert.That(p[23].x-p[17].x,Is.EqualTo(l.upperArm+l.forearm+l.hand).Within(1e-5));
+            Assert.That(m.pelvisToSpine1,Is.EqualTo(.14f).Within(1e-6));Assert.AreEqual(m.pelvisToSpine1,m.spine3ToNeck);Assert.AreEqual(0,m.hipDrop);Assert.AreEqual(0,m.shoulderRise);
+            Assert.That(m.collarRise,Is.EqualTo(.08f).Within(1e-6));
+            Assert.IsTrue(m.landmarks.used);Assert.AreEqual(LandmarkMeasurements.Convention,s.provenance);Assert.IsFalse(s.mockOnly);
+            var back=JsonUtility.FromJson<Skeleton>(JsonUtility.ToJson(s));Assert.AreEqual(l.c7Height,back.measurements.landmarks.c7Height);
+            foreach(var v in PoseMath.FootContacts(s))Assert.That(v.y,Is.EqualTo(0).Within(1e-5));
+        }
+        [Test] public void LandmarkMeasurementsRejectMissingOrInconsistentValues()
+        {
+            var l=Landmarks();l.earHeight=0;Assert.Throws<ArgumentException>(()=>l.ToBodyMeasurements());Assert.IsFalse(l.used);
+            l=Landmarks();l.kneeHeight=.95f;Assert.Throws<ArgumentException>(()=>l.ToBodyMeasurements());
+            l=Landmarks();l.acromionHeight=1.20f;Assert.Throws<ArgumentException>(()=>l.ToBodyMeasurements());
+            l=Landmarks();l.sternalBreadth=.40f;Assert.Throws<ArgumentException>(()=>l.ToBodyMeasurements());
+            l=Landmarks();l.heelBehindAnkle=.30f;Assert.Throws<ArgumentException>(()=>l.ToBodyMeasurements());
+            Assert.IsFalse(new Skeleton().measurements.landmarks.used);
+        }
+        // Same shape as the file written by Tools/body_measure.html (exportObject), for the values in Landmarks().
+        private const string LandmarkJson=@"{""format"":""fullbodyfollow-landmarks"",""convention"":""landmarks-v1"",""unit"":""m"",""subjectId"":""TEST"",""measuredAt"":""2026-11-24"",""measuredBy"":"""",""note"":"""",""landmarks"":{""stature"":1.7,""ankleHeight"":0.07,""kneeHeight"":0.46,""trochanterHeight"":0.88,""c7Height"":1.44,""acromionHeight"":1.38,""earHeight"":1.57,""acromionBreadth"":0.38,""sternalBreadth"":0.05,""asisBreadth"":0.24,""upperArm"":0.3,""forearm"":0.25,""hand"":0.09,""footLength"":0.25,""footWidth"":0.1,""heelBehindAnkle"":0.05,""ankleToToe"":0.13}}";
+        [Test] public void LandmarkFileFromTheBrowserToolBuildsTheSameSkeleton()
+        {
+            var imported=Skeleton.FromMeasurements(LandmarkFile.Parse(LandmarkJson).ToBodyMeasurements());
+            var typed=Skeleton.FromMeasurements(Landmarks().ToBodyMeasurements());
+            for(int j=0;j<24;j++)Assert.Less(Vector3.Distance(imported.offsets[j],typed.offsets[j]),1e-6f,"joint "+j);
+            StringAssert.Contains("subject=TEST",imported.provenance);StringAssert.Contains("landmarks-v1",imported.provenance);
+            Assert.IsTrue(imported.measurements.landmarks.used);Assert.IsFalse(imported.mockOnly);
+            Assert.Throws<ArgumentException>(()=>LandmarkFile.Parse("{}"));
+            Assert.Throws<ArgumentException>(()=>LandmarkFile.Parse(LandmarkJson.Replace("landmarks-v1","landmarks-v0")));
+            Assert.Throws<ArgumentException>(()=>LandmarkFile.Parse(LandmarkJson.Replace(@"""unit"":""m""",@"""unit"":""cm""")));
+            Assert.Throws<ArgumentException>(()=>LandmarkFile.Parse(LandmarkJson.Replace(@"""hand"":0.09,","")).ToBodyMeasurements());
+        }
         [Test] public void HeadsetAlignmentUsesYawBeforeTranslating()
         {
             var t=PoseMath.Align(new Vector3(1,1,0),0,new Vector3(4,2,5),90);Assert.Less(Vector3.Distance(t.Apply(new Vector3(1,1,0)),new Vector3(4,1,5)),1e-6);

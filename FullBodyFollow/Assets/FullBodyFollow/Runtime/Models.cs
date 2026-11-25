@@ -53,6 +53,65 @@ namespace FullBodyFollow
         public float pelvisToSpine1, spine1ToSpine2, spine2ToSpine3, spine3ToNeck, neckToHead;
         public float collarWidth, collarRise, shoulderRise, hipDrop, ankleToToe, heelBehindAnkle;
         public string provenance = "Measured in metres; no inferred anthropometric ratios";
+        public LandmarkMeasurements landmarks = new LandmarkMeasurements();
+    }
+
+    // File exported by Tools/body_measure.html. Values are metres.
+    [Serializable] public sealed class LandmarkFile
+    {
+        public const string Format = "fullbodyfollow-landmarks", ConventionId = "landmarks-v1";
+        public string format = "", convention = "", unit = "", subjectId = "", measuredAt = "", measuredBy = "", note = "";
+        public LandmarkMeasurements landmarks;
+        public static LandmarkFile Parse(string json)
+        {
+            var file = JsonUtility.FromJson<LandmarkFile>(json);
+            if (file == null || file.format != Format || file.landmarks == null) throw new ArgumentException("Not a landmark file exported by Tools/body_measure.html.");
+            if (file.convention != ConventionId) throw new ArgumentException("Unsupported landmark convention: " + file.convention);
+            if (file.unit != "m") throw new ArgumentException("Landmark file values must be metres.");
+            return file;
+        }
+        public BodyMeasurements ToBodyMeasurements()
+        {
+            var m = landmarks.ToBodyMeasurements();
+            m.provenance = LandmarkMeasurements.Convention + " | file: subject=" + subjectId + ", measured=" + measuredAt + ", by=" + measuredBy + (string.IsNullOrEmpty(note) ? "" : ", note=" + note);
+            return m;
+        }
+    }
+
+    // Surface-landmark measurements (docs/fullbody_follow_spec.md §2.4.1). Heights are from the floor, standing upright.
+    [Serializable] public sealed class LandmarkMeasurements
+    {
+        public const string Convention = "landmarks-v1: heights from floor; spine = (C7 height - trochanter height) in 4 equal parts; hipDrop = 0; shoulderRise = 0; hipWidth = ASIS breadth; shoulderWidth = acromion breadth; collarWidth = breadth between the sternal ends of the clavicles";
+        public bool used;
+        public float stature, ankleHeight, kneeHeight, trochanterHeight, c7Height, acromionHeight, earHeight;
+        public float acromionBreadth, asisBreadth, sternalBreadth, upperArm, forearm, hand;
+        public float footLength, footWidth, heelBehindAnkle, ankleToToe;
+        public BodyMeasurements ToBodyMeasurements()
+        {
+            foreach (float x in new[] { stature, ankleHeight, kneeHeight, trochanterHeight, c7Height, acromionHeight, earHeight,
+                acromionBreadth, asisBreadth, sternalBreadth, upperArm, forearm, hand, footLength, footWidth, heelBehindAnkle, ankleToToe })
+                if (!float.IsFinite(x) || x <= 0) throw new ArgumentException("Every landmark measurement must be a positive number of metres.");
+            if (!(ankleHeight < kneeHeight && kneeHeight < trochanterHeight && trochanterHeight < c7Height && c7Height < earHeight && earHeight < stature))
+                throw new ArgumentException("Landmark heights must increase: ankle < knee < trochanter < C7 < ear < stature.");
+            float part = (c7Height - trochanterHeight) / 4, spine3Height = trochanterHeight + 3 * part;
+            if (acromionHeight < spine3Height || acromionHeight >= earHeight)
+                throw new ArgumentException("Acromion height must lie between the third spine joint (trochanter + 3/4 of trochanter-to-C7) and the ear.");
+            if (acromionBreadth <= sternalBreadth) throw new ArgumentException("Acromion breadth must exceed the breadth between the sternal ends of the clavicles.");
+            if (heelBehindAnkle >= footLength) throw new ArgumentException("Heel-to-ankle distance must be shorter than the foot length.");
+            used = true;
+            return new BodyMeasurements
+            {
+                height = stature, shoulderWidth = acromionBreadth, hipWidth = asisBreadth,
+                upperArm = upperArm, forearm = forearm, hand = hand,
+                thigh = trochanterHeight - kneeHeight, shank = kneeHeight - ankleHeight, ankleHeight = ankleHeight,
+                footLength = footLength, footWidth = footWidth,
+                pelvisToSpine1 = part, spine1ToSpine2 = part, spine2ToSpine3 = part, spine3ToNeck = part,
+                neckToHead = earHeight - c7Height,
+                collarWidth = sternalBreadth, collarRise = acromionHeight - spine3Height, shoulderRise = 0, hipDrop = 0,
+                ankleToToe = ankleToToe, heelBehindAnkle = heelBehindAnkle,
+                provenance = Convention, landmarks = this
+            };
+        }
     }
 
     [Serializable] public sealed class Skeleton

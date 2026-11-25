@@ -18,9 +18,31 @@ namespace FullBodyFollow
         private PresetCollection customPresets=new PresetCollection();
         private readonly System.Collections.Generic.Dictionary<string,string> edits=new System.Collections.Generic.Dictionary<string,string>();
         private static readonly FieldInfo[] measurementFields=typeof(BodyMeasurements).GetFields().Where(f=>f.FieldType==typeof(float)).ToArray();
+        private bool showLandmarks;
+        private string landmarkPath="";
+        private static readonly (string name,string label)[] LandmarkLabels=
+        {
+            ("stature","Stature: floor to top of head"),
+            ("ankleHeight","A  height of lateral malleolus (outer ankle bone, centre)"),
+            ("kneeHeight","B  height of lateral knee joint line (gap felt on the outer side)"),
+            ("trochanterHeight","C  height of greater trochanter (bony point on the outer hip; moves when the leg is rotated)"),
+            ("c7Height","D  height of C7 (most prominent neck bone when the head is bent forward)"),
+            ("acromionHeight","E  height of acromion (outer bony tip of the shoulder)"),
+            ("earHeight","F  height of ear canal"),
+            ("acromionBreadth","Breadth: left acromion to right acromion"),
+            ("asisBreadth","Breadth: left to right anterior superior iliac spine (front hip bones)"),
+            ("sternalBreadth","Breadth: inner (sternal) ends of the left and right clavicles"),
+            ("upperArm","Tape: acromion to lateral epicondyle (outer elbow bone)"),
+            ("forearm","Tape: lateral epicondyle to radial styloid (thumb-side wrist bone)"),
+            ("hand","Tape: radial styloid to knuckle of the middle finger"),
+            ("footLength","Foot: heel end to longest toe"),
+            ("footWidth","Foot: widest part"),
+            ("heelBehindAnkle","Foot: heel end to the point below the lateral malleolus (horizontal)"),
+            ("ankleToToe","Foot: point below the lateral malleolus to the base joint of the big toe (horizontal)"),
+        };
         private void Start()
         {
-            configPath=Path.Combine(app.DataRoot,"config.json");bodyPath=Path.Combine(app.DataRoot,"body.json");presetPath=Path.Combine(app.DataRoot,"presets.json");
+            configPath=Path.Combine(app.DataRoot,"config.json");bodyPath=Path.Combine(app.DataRoot,"body.json");presetPath=Path.Combine(app.DataRoot,"presets.json");landmarkPath=Path.Combine(app.DataRoot,"landmarks.json");
         }
         private void OnGUI()
         {
@@ -69,6 +91,23 @@ namespace FullBodyFollow
             if(GUILayout.Button("Load skeleton"))app.Run(()=>{var s=JsonUtility.FromJson<Skeleton>(File.ReadAllText(bodyPath));s.Validate();c.skeleton=s;edits.Clear();});
             if(GUILayout.Button("Save skeleton"))app.Run(()=>File.WriteAllText(bodyPath,JsonUtility.ToJson(c.skeleton,true)));
             GUILayout.EndHorizontal();
+            if(c.skeleton.measurements.landmarks==null)c.skeleton.measurements.landmarks=new LandmarkMeasurements();
+            landmarkPath=Text("Landmarks JSON (exported by Tools/body_measure.html)",landmarkPath);
+            GUILayout.BeginHorizontal();
+#if UNITY_EDITOR
+            if(GUILayout.Button("Browse…",GUILayout.Width(90))){string picked=UnityEditor.EditorUtility.OpenFilePanel("Landmarks JSON",Path.GetDirectoryName(landmarkPath),"json");if(!string.IsNullOrEmpty(picked))landmarkPath=picked;}
+#endif
+            if(GUILayout.Button("Import landmarks JSON and build 24 offsets"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(LandmarkFile.Parse(File.ReadAllText(landmarkPath)).ToBodyMeasurements());edits.Clear();showLandmarks=true;});
+            GUILayout.EndHorizontal();
+            showLandmarks=GUILayout.Toggle(showLandmarks,"Enter surface landmarks instead (fills the 22 fields below)");
+            if(showLandmarks)
+            {
+                var landmarks=c.skeleton.measurements.landmarks;
+                GUILayout.Label("Stand upright against a wall, barefoot. Heights are from the floor to the landmark, in metres. Lengths are taken with a tape in T pose, on one side. See docs/fullbody_follow_spec.md §2.4.1.");
+                foreach(var (name,label) in LandmarkLabels){var field=typeof(LandmarkMeasurements).GetField(name);field.SetValue(landmarks,Number(label,(float)field.GetValue(landmarks)));}
+                GUILayout.Label("Fixed conventions: spine = (D - C) in 4 equal parts; hipDrop = 0; shoulderRise = 0.");
+                if(GUILayout.Button("Compute the 22 fields and build 24 offsets"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(landmarks.ToBodyMeasurements());edits.Clear();});
+            }
             foreach(var field in measurementFields)field.SetValue(c.skeleton.measurements,Number(field.Name,(float)field.GetValue(c.skeleton.measurements)));
             c.skeleton.measurements.provenance=Text("Measurement record / source",c.skeleton.measurements.provenance);
             if(GUILayout.Button("Build 24 offsets from these measurements"))app.Run(()=>c.skeleton=Skeleton.FromMeasurements(c.skeleton.measurements));

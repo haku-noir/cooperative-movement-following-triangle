@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -139,6 +140,73 @@ namespace FullBodyFollow.Tests
             var s=Skeleton.Mock();s.offsets[4]*=1.5f;s.offsets[5]*=1.5f;s.measurements.thigh=0;s.measurements.shank=0;
             var pose=PoseMath.RegistrationPose(s);Assert.That(pose.positions[7].y,Is.EqualTo(s.measurements.ankleHeight).Within(1e-6));
             foreach(var v in PoseMath.FootContacts(s))Assert.That(v.y,Is.EqualTo(0).Within(1e-6));
+        }
+
+        // Builds bytes in the layout observed in the REBOCAP client's config.data: top-level keys first, then named sections.
+        private sealed class ClientConfigBytes
+        {
+            private readonly List<byte> b=new List<byte>();
+            public ClientConfigBytes Mark(){b.Add((byte)'(');return this;}
+            public ClientConfigBytes Text(string s){var u=System.Text.Encoding.UTF8.GetBytes(s);b.Add(0x8c);b.Add((byte)u.Length);b.AddRange(u);b.Add(0x94);return this;}
+            public ClientConfigBytes Flag(bool v){b.Add(v?(byte)0x88:(byte)0x89);return this;}
+            public ClientConfigBytes Small(byte v){b.Add((byte)'K');b.Add(v);return this;}
+            public ClientConfigBytes Short(ushort v){b.Add((byte)'M');b.Add((byte)(v&255));b.Add((byte)(v>>8));return this;}
+            public ClientConfigBytes Real(double v){var d=BitConverter.GetBytes(v);if(BitConverter.IsLittleEndian)Array.Reverse(d);b.Add((byte)'G');b.AddRange(d);return this;}
+            public ClientConfigBytes Section(string name){Text(name);b.Add((byte)'}');b.Add(0x94);return Mark();}
+            public ClientConfigBytes Raw(params byte[] bytes){b.AddRange(bytes);return this;}
+            public ClientConfigBytes EndItems(){b.Add((byte)'u');return this;}
+            public byte[] Done(){b.Add((byte)'u');b.Add((byte)'.');return b.ToArray();}
+        }
+        private static ClientConfigBytes ClientConfig(bool sixAxis=false,bool groundIk=true,bool aiEngine=true,bool chestTap=false)=>new ClientConfigBytes().Mark()
+            .Text("cal_six_axis_mode").Flag(sixAxis).Text("export_path").Text("").Text("import_path").Raw((byte)'h',2).Text("use_ground_ik1").Flag(groundIk).EndItems()
+            .Section("pc").Text("cal_pc_auto_reset_interval").Small(0).Text("pc_chest_double_click_function").Flag(chestTap).Text("pc_use_ai_engine").Flag(aiEngine).Text("vmc_scale").Real(1.5).EndItems()
+            .Section("MainWindow").Text("mode").Text("PC").EndItems()
+            .Text("ws").Raw((byte)'}',0x94).Text("ws_port").Short(7690).Raw((byte)'s');
+        private const string ClientDevices="{\"update_ts\":1795519887.7,\"devices\":[{\"node\":0,\"anti_magnet_mode\":true,\"anti_magnet_strength\":12},{\"node\":1,\"anti_magnet_mode\":true,\"anti_magnet_strength\":12}]}";
+
+        [Test] public void ClientConfigIsReadAsSectionsWithoutExecutingAnything()
+        {
+            var config=RebocapClientFiles.ParseConfig(ClientConfig().Done());
+            Assert.AreEqual(false,config[".cal_six_axis_mode"]);Assert.AreEqual(true,config[".use_ground_ik1"]);
+            Assert.AreEqual("",config[".export_path"]);Assert.AreSame(RebocapClientFiles.Unresolved,config[".import_path"]); // back-references are not resolved
+            Assert.AreEqual(0L,config["pc.cal_pc_auto_reset_interval"]);Assert.AreEqual(1.5,config["pc.vmc_scale"]);
+            Assert.AreEqual("PC",config["MainWindow.mode"]);Assert.AreEqual(7690L,config["ws.ws_port"]);
+            // A token outside the known set (here: a global lookup, which is how such files can run code) stops the read.
+            Assert.Throws<FormatException>(()=>RebocapClientFiles.ParseConfig(new byte[]{(byte)'c',(byte)'o',(byte)'s',10,(byte)'.'}));
+            Assert.Throws<FormatException>(()=>RebocapClientFiles.ParseConfig(new ClientConfigBytes().Mark().Text("a").Flag(true).Raw((byte)'u').Done().Take(8).ToArray()));
+        }
+        [Test] public void ClientFilesFillTheChecklistButLeaveConfirmationToTheOperator()
+        {
+            var c=new ClientChecklist{confirmed=true,autoReset=true,bufferMs=20,magneticCalibrationUtc="2026-11-24T01:00Z",sixAxis=true};
+            string report=RebocapClientFiles.Apply(c,ClientConfig(chestTap:true).Done(),ClientDevices,new DateTime(2026,11,24,8,52,0,DateTimeKind.Utc),null,7690);
+            Assert.IsFalse(c.sixAxis);Assert.IsTrue(c.groundIk);Assert.IsTrue(c.aiEngine);Assert.IsTrue(c.doubleTapReset);Assert.AreEqual("PC",c.mode);
+            Assert.IsTrue(c.antiMagnetic);Assert.AreEqual(12f,c.magneticTolerance);
+            // Not readable from the files: left exactly as the operator had them.
+            Assert.IsTrue(c.autoReset);Assert.AreEqual(20f,c.bufferMs);Assert.AreEqual("2026-11-24T01:00Z",c.magneticCalibrationUtc);
+            Assert.IsFalse(c.confirmed);Assert.AreEqual(RebocapClientFiles.Source,c.source);Assert.AreEqual(report,c.sourceNote);
+            StringAssert.Contains("NOT read: autoReset (check by eye); bufferMs; magneticCalibrationUtc",report);
+            StringAssert.Contains("pc.cal_pc_auto_reset_interval=0",report);StringAssert.Contains("config.data 2026-11-24T08:52:00Z",report);StringAssert.Contains("current_device_info.json missing",report);
+            Assert.Throws<InvalidOperationException>(()=>c.Validate());
+        }
+        [Test] public void InstalledClientFilesCanBeReadWhenTheClientIsOnThisMachine()
+        {
+            Assume.That(File.Exists(Path.Combine(RebocapClientFiles.DefaultFolder,RebocapClientFiles.ConfigName)),"REBOCAP client is not installed here.");
+            var c=new ClientChecklist();string report=RebocapClientFiles.ApplyFolder(c,RebocapClientFiles.DefaultFolder,7690);
+            TestContext.WriteLine(report);
+            foreach(string field in new[]{"mode=","sixAxis=","groundIk=","aiEngine=","doubleTapReset="})StringAssert.Contains(field,report.Split('\n')[0]);
+        }
+        [Test] public void ClientFilesReportWhatTheyCannotRead()
+        {
+            var c=new ClientChecklist{antiMagnetic=true,magneticTolerance=7,confirmed=true};
+            string mixed="{\"devices\":[{\"anti_magnet_mode\":true,\"anti_magnet_strength\":12},{\"anti_magnet_mode\":false,\"anti_magnet_strength\":8}]}";
+            string report=RebocapClientFiles.Apply(c,null,mixed,null,DateTime.UtcNow,7691);
+            Assert.IsTrue(c.antiMagnetic);Assert.AreEqual(7f,c.magneticTolerance);Assert.IsFalse(c.confirmed);
+            StringAssert.Contains("antiMagnetic (devices differ)",report);StringAssert.Contains("magneticTolerance (devices differ)",report);StringAssert.Contains("config.data missing",report);
+            StringAssert.Contains("ws_port=7690 differs",RebocapClientFiles.Apply(new ClientChecklist(),ClientConfig().Done(),null,null,null,7691));
+            // A broken file changes nothing.
+            var kept=new ClientChecklist{confirmed=true,sixAxis=true};
+            Assert.Throws<FormatException>(()=>RebocapClientFiles.Apply(kept,new byte[]{(byte)'c'},ClientDevices,null,null,7690));
+            Assert.IsTrue(kept.confirmed);Assert.IsTrue(kept.sixAxis);Assert.AreEqual("manual",kept.source);
         }
     }
 }

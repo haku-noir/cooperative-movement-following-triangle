@@ -44,7 +44,7 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
    目印の探し方、換算の式、取り決め（背骨の 4 等分など）は仕様書 §2.4.1 を参照してください。どこを測るかの図は [`../docs/images/body_landmarks.svg`](../docs/images/body_landmarks.svg) です。
 5. `Connect input` を押します。ポートは既定7690。クライアントでポートが繰り上がった場合は合わせてください。
 6. 実機で四元数の成分順・Local/Global・軸方向を確認します。未確認時は `Check > Start diagnostic raw capture` で生データを保存できます。
-7. クライアント設定のチェックリストを入力します。登録 axes を明示し、`Register measured skeleton + 12 foot contacts` を実行します。
+7. クライアント設定のチェックリストを入力します。`Read REBOCAP client settings` を押すと、クライアントの保存ファイルから読めた項目が入ります（読めなかった項目は下に表示されます）。クライアントの画面と見比べ、残りを手で入れてから `I checked these values in PC mode` にチェックします。登録 axes を明示し、`Register measured skeleton + 12 foot contacts` を実行します。
 8. 仕様書 §10 の確認後にだけ、成分順等と骨格登録の「verified」にチェックし、確認内容を保存します。未確認のまま本番の記録・追従は開始できません。
 9. 床の開始位置で正面を向いて `Align to HMD` を押し、3秒静止します。鉛直位置は変換しません。途中でやめるときは `CANCEL ALIGNMENT` を押します。
    HMDなしの演者は、同じ部屋の座標に対応する X / Z / yaw を実験者が入力し `Apply manual alignment` を押します。

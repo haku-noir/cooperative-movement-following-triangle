@@ -191,6 +191,8 @@ namespace FullBodyFollow
         public float magneticTolerance, bufferMs;
         public string magneticCalibrationUtc = "";
         public bool confirmed;
+        // Where the values came from: "manual", or RebocapClientFiles.Source with the report of what was read.
+        public string source = "manual", sourceNote = "";
         public void Validate()
         {
             if (!confirmed || mode != "PC" || autoReset || doubleTapReset || string.IsNullOrWhiteSpace(magneticCalibrationUtc))

@@ -20,6 +20,7 @@ namespace FullBodyFollow
         private static readonly FieldInfo[] measurementFields=typeof(BodyMeasurements).GetFields().Where(f=>f.FieldType==typeof(float)).ToArray();
         private bool showLandmarks;
         private string landmarkPath="";
+        private string clientFolder=RebocapClientFiles.DefaultFolder;
         private static readonly (string name,string label)[] LandmarkLabels=
         {
             ("stature","Stature: floor to top of head"),
@@ -116,6 +117,9 @@ namespace FullBodyFollow
             if(e.Source==null){if(GUILayout.Button("Connect input"))app.Run(app.Connect);}
             else if(GUILayout.Button("Disconnect input"))app.Run(()=>{e.Disconnect();edits.Clear();});
             GUILayout.Label("REBOCAP client checklist (manual confirmation)");
+            clientFolder=Text("REBOCAP client data folder",clientFolder);
+            if(GUILayout.Button("Read REBOCAP client settings (fills what can be read; then compare with the client by eye)"))app.Run(()=>{RebocapClientFiles.ApplyFolder(c.client,clientFolder,c.port);edits.Clear();});
+            if(!string.IsNullOrEmpty(c.client.sourceNote))GUILayout.Label(c.client.sourceNote);
             c.client.sixAxis=GUILayout.Toggle(c.client.sixAxis,"6-axis mode");c.client.antiMagnetic=GUILayout.Toggle(c.client.antiMagnetic,"Anti-magnetic mode");
             c.client.magneticTolerance=Number("Magnetic tolerance",c.client.magneticTolerance);
             c.client.aiEngine=GUILayout.Toggle(c.client.aiEngine,"AI contact engine");c.client.groundIk=GUILayout.Toggle(c.client.groundIk,"Ground IK");

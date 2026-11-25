@@ -161,13 +161,13 @@ G[j] = G[parent(j)] * q[j]      P[j] = P[parent(j)] + G[parent(j)] * offset[j]
 
 #### 2.4.1 体表の目印による測り方（2026-11-24 追加、取り決め `landmarks-v1`）
 
-関節の中心は体の外から触れない。そこで、近くの骨の出っ張り（体表の目印）を測り、そこから 22 の区間の長さを計算する。`Setup` の「Enter surface landmarks instead」を ON にして入力し、「Compute the 22 fields and build 24 offsets」を押す。22 の欄に直接入力する方法と、24 個の offset の JSON を読む方法も残す。
+関節の中心は体の外から触れない。そこで、近くの骨の出っ張り（体表の目印）を測り、そこから 22 の区間の長さを計算する。`Setup` の下の方の「Body measurements by hand」を開いて「Enter surface landmarks here」を ON にして入力し、「Compute the 22 fields and build 24 offsets」を押す。22 の欄に直接入力する方法と、24 個の offset の JSON を読む方法も残す。
 
 ![体表の目印：床からの高さ 7 つ、左右の幅 3 つ、腕の長さ 3 つ、足の長さ](images/body_landmarks.svg)
 
 図は目印の場所を示す模式で、体の比率は正確ではない。第 7 頸椎（D）は首の後ろ側にある。
 
-**ブラウザの入力ツール**：`FullBodyFollow/Tools/body_measure.html` をブラウザで開くと、同じ図を見ながら入力できる（通信はしない。1 ファイルで動く）。入力欄を選ぶと、測る区間が図の中で光る。cm と m のどちらでも入力でき、下の「検査」と同じ検査をその場で行う。「エクスポート」で JSON（`format`＝`fullbodyfollow-landmarks`、`convention`＝`landmarks-v1`、`unit`＝`m`、ID・測定日・測定者・メモ、17 の値）を保存し、`Setup` の「Landmarks JSON」にそのファイルを指定して「Import landmarks JSON and build 24 offsets」を押すと骨格ができる。22 の欄と 24 個の offset は Unity が計算する（ツールの表は確認用）。ファイルの ID・測定日・測定者・メモは `measurements.provenance` に入る。エクスポートしたファイルは個人の測定値なので、リポジトリに入れない。
+**ブラウザの入力ツール**：`FullBodyFollow/Tools/body_measure.html` をブラウザで開くと、同じ図を見ながら入力できる（通信はしない。1 ファイルで動く）。入力欄を選ぶと、測る区間が図の中で光る。cm と m のどちらでも入力でき、下の「検査」と同じ検査をその場で行う。「エクスポート」で JSON（`format`＝`fullbodyfollow-landmarks`、`convention`＝`landmarks-v1`、`unit`＝`m`、ID・測定日・測定者・メモ、17 の値）を保存し、`Setup` の「Landmarks JSON」にそのファイルを指定して「Import landmarks JSON」を押すと骨格ができる。22 の欄と 24 個の offset は Unity が計算する（ツールの表は確認用）。ファイルの ID・測定日・測定者・メモは `measurements.provenance` に入る。エクスポートしたファイルは個人の測定値なので、リポジトリに入れない。
 
 **測る姿勢**：裸足で、壁に背を付けてまっすぐ立つ。高さは床から目印までを鉛直に測る（壁に印を付けて測ると安定する）。長さは T ポーズで、片側をメジャーで測る（骨格は左右対称に作る）。単位はすべて m。
 

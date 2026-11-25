@@ -34,13 +34,14 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 1. Meta Quest Link アプリで Quest 3 を接続し、Meta Quest Link をアクティブな OpenXR ランタイムにします。
 2. REBOCAP クライアントを **PC モード**で起動し、動作キャリブレーションを済ませます。原点の自動リセット・胸ダブルタップリセットは OFF にします。
 3. `Device` シーンを再生し、PC の左パネル `Setup` で体格と入力設定を指定します。
+   `Setup` の上半分に、毎回の作業が 1〜6 の順（設定の読み込み → 体格 → 入力と接続 → クライアント設定 → 骨格の登録 → 位置合わせ）で並んでいます。たまにしか変えない項目は、その下の折りたたみ（`[+]` を押すと開く）に入っています。パネルの一番下に出力先と直前の保存先（`Last session`）があり、`Copy` でパスをコピー、`Open` でフォルダを開けます。
 4. 身長・肩幅・腰幅・上腕・前腕・手・大腿・下腿・足首高さ・足長・足幅・脊柱区間・首頭間などを **m 単位の実測値**で入力し、`Build 24 offsets` を押します。
    または、保存済みの `Skeleton` JSON を読み込みます。`offsets[0]` はゼロ、残り23個は Tポーズでの親関節からのベクトルです。
    各幅は左右全幅、`collarWidth` は左右 Collar 関節間の幅、`collarRise` は Spine3→Collar の上向き距離、`shoulderRise` は Collar→Shoulder の上向き距離です。
    `hipDrop` は Pelvis→Hip の下向き距離、`ankleToToe` は Ankle→Foot の前向き距離、`heelBehindAnkle` は足首から踵後端までの後ろ向き距離です。
    寸法入力からは左右対称の骨格を作ります。非対称な骨格は24 offsetの JSON で指定できます。
-   関節の間の長さは体の外から測りにくいので、**体表の目印から入れる方法**があります。「Enter surface landmarks instead」を ON にし、床からの高さ（外くるぶし A・膝の関節のすき間 B・大転子 C・第 7 頸椎 D・肩峰 E・耳の穴 F・身長）、左右の幅（肩峰・上前腸骨棘・鎖骨の内側の端）、メジャーの長さ（上腕・前腕・手・足）を入れて「Compute the 22 fields and build 24 offsets」を押します。
-   入力は、ブラウザの入力ツール [`Tools/body_measure.html`](Tools/body_measure.html) が便利です。ダブルクリックで開き、図を見ながら入力して「エクスポート」で JSON を保存し、`Setup` の「Landmarks JSON」にそのファイルを指定して（エディタでは `Browse…` で選べます）「Import landmarks JSON and build 24 offsets」を押します。エクスポートしたファイルはリポジトリに入れないでください。
+   関節の間の長さは体の外から測りにくいので、**体表の目印から入れる方法**があります。下の方の「Body measurements by hand」を開いて「Enter surface landmarks here」を ON にし、床からの高さ（外くるぶし A・膝の関節のすき間 B・大転子 C・第 7 頸椎 D・肩峰 E・耳の穴 F・身長）、左右の幅（肩峰・上前腸骨棘・鎖骨の内側の端）、メジャーの長さ（上腕・前腕・手・足）を入れて「Compute the 22 fields and build 24 offsets」を押します。
+   入力は、ブラウザの入力ツール [`Tools/body_measure.html`](Tools/body_measure.html) が便利です。ダブルクリックで開き、図を見ながら入力して「エクスポート」で JSON を保存し、`Setup` の「Landmarks JSON」にそのファイルを指定して（エディタでは `Browse…` で選べます）「Import landmarks JSON」を押します。エクスポートしたファイルはリポジトリに入れないでください。
    目印の探し方、換算の式、取り決め（背骨の 4 等分など）は仕様書 §2.4.1 を参照してください。どこを測るかの図は [`../docs/images/body_landmarks.svg`](../docs/images/body_landmarks.svg) です。
 5. `Connect input` を押します。ポートは既定7690。クライアントでポートが繰り上がった場合は合わせてください。
    `SDK connection id` は既定の 1 のままにします。クライアントは同じ番号の接続を 1 つしか受けず、0 はクライアント自身の 3D 表示が使っています。`Open returned 3` が出たら別の番号にします。

@@ -21,6 +21,14 @@ namespace FullBodyFollow
         private bool showLandmarks;
         private string landmarkPath="";
         private string clientFolder=RebocapClientFiles.DefaultFolder;
+        private static readonly string[] TabNames={"Setup","Record","Follow","Display","Check"};
+        private static readonly string[] RegistrationAxes={"-xyz","-xy-z"};
+        private readonly System.Collections.Generic.Dictionary<string,bool> folds=new System.Collections.Generic.Dictionary<string,bool>();
+        private GUISkin skin;
+        private GUIStyle tabOff,tabOn,pane,heading,step,fold,status;
+        private Texture2D accent;
+        private string copied="";
+        private float copiedUntil;
         private static readonly (string name,string label)[] LandmarkLabels=
         {
             ("stature","Stature: floor to top of head"),
@@ -45,97 +53,211 @@ namespace FullBodyFollow
         {
             configPath=Path.Combine(app.DataRoot,"config.json");bodyPath=Path.Combine(app.DataRoot,"body.json");presetPath=Path.Combine(app.DataRoot,"presets.json");landmarkPath=Path.Combine(app.DataRoot,"landmarks.json");
         }
+        private static Texture2D Fill(Color color)
+        {
+            var texture=new Texture2D(1,1){hideFlags=HideFlags.HideAndDontSave};texture.SetPixel(0,0,color);texture.Apply();return texture;
+        }
+        private void EnsureStyles()
+        {
+            if(skin!=null && accent!=null)return;
+            skin=Instantiate(GUI.skin);skin.hideFlags=HideFlags.HideAndDontSave;
+            // Wrapping lets every control shrink to the panel width, so nothing is pushed outside the panel.
+            skin.label.wordWrap=true;skin.button.wordWrap=true;skin.toggle.wordWrap=true;skin.label.richText=false;
+            // The chosen segment of a selector (input kind, side, convention) is shown in the accent colour.
+            var chosen=new Color(.45f,.8f,1f);skin.button.onNormal.textColor=chosen;skin.button.onHover.textColor=chosen;skin.button.onActive.textColor=chosen;
+            accent=Fill(new Color(.35f,.68f,1f));
+            pane=new GUIStyle{padding=new RectOffset(6,2,6,6)};pane.normal.background=Fill(new Color(.19f,.19f,.19f,.96f));
+            // Tabs: flat, joined to the pane below, with an accent line on the selected one. Buttons keep the default look.
+            tabOff=new GUIStyle(skin.label){alignment=TextAnchor.MiddleCenter,fixedHeight=30,wordWrap=false,stretchWidth=true,margin=new RectOffset(0,2,6,0),padding=new RectOffset(4,4,4,4)};
+            tabOff.normal.background=Fill(new Color(.07f,.07f,.07f,.85f));tabOff.normal.textColor=new Color(.7f,.7f,.7f);
+            tabOff.hover.background=Fill(new Color(.13f,.13f,.13f,.9f));tabOff.hover.textColor=Color.white;
+            tabOn=new GUIStyle(tabOff){fontStyle=FontStyle.Bold};
+            tabOn.normal.background=pane.normal.background;tabOn.hover.background=pane.normal.background;tabOn.normal.textColor=Color.white;tabOn.hover.textColor=Color.white;
+            heading=new GUIStyle(skin.label){fontStyle=FontStyle.Bold,fontSize=14,margin=new RectOffset(4,4,6,4)};
+            step=new GUIStyle(skin.label){fontStyle=FontStyle.Bold,margin=new RectOffset(4,4,12,2)};step.normal.textColor=new Color(.62f,.82f,1f);
+            fold=new GUIStyle(skin.label){fontStyle=FontStyle.Bold,wordWrap=true,padding=new RectOffset(8,8,5,5),margin=new RectOffset(4,4,6,2)};
+            fold.normal.background=Fill(new Color(.3f,.3f,.3f,.9f));fold.hover.background=Fill(new Color(.38f,.38f,.38f,.9f));fold.hover.textColor=Color.white;
+            status=new GUIStyle(skin.label){richText=true};
+        }
         private void OnGUI()
         {
             if(app==null || app.Engine==null)return;
+            EnsureStyles();var previousSkin=GUI.skin;GUI.skin=skin;
             float width=Mathf.Min(480,Screen.width*.48f);
             if(app.Mirror!=null)GUI.DrawTexture(new Rect(width+12,48,Screen.width-width-24,Screen.height-100),app.Mirror,ScaleMode.ScaleToFit,false);
             GUI.Label(new Rect(width+12,12,Screen.width-width-24,30),"HMD viewpoint / operator mirror (controls are desktop only)");
-            GUILayout.BeginArea(new Rect(8,8,width-16,Screen.height-16),GUI.skin.box);
+            var area=new Rect(8,8,width-16,Screen.height-16);
+            GUILayout.BeginArea(area,skin.box);
             var e=app.Engine;var c=app.config;
-            GUILayout.Label("Full Body Follow  |  "+e.Phase);
-            GUILayout.Label("Input: "+(e.Source?.Connected==true?"connected":"disconnected")+" / "+e.ReceiveHz.ToString("F1")+" Hz  |  Render "+(1/Mathf.Max(.0001f,Time.unscaledDeltaTime)).ToString("F1")+" Hz");
+            Header(e);
+            GUILayout.BeginHorizontal();
+            for(int i=0;i<TabNames.Length;i++)
+            {
+                if(GUILayout.Button(TabNames[i],tab==i?tabOn:tabOff) && tab!=i){tab=i;scroll=Vector2.zero;}
+                if(tab==i && Event.current.type==EventType.Repaint){var r=GUILayoutUtility.GetLastRect();GUI.DrawTexture(new Rect(r.x,r.y,r.width,3),accent);}
+            }
+            GUILayout.EndHorizontal();
+            // The content column has a fixed width that fits inside the pane next to the vertical scrollbar; there is no horizontal scrolling.
+            float column=area.width-skin.box.padding.horizontal-skin.verticalScrollbar.fixedWidth-pane.padding.horizontal-10;
+            scroll=GUILayout.BeginScrollView(scroll,false,true,GUIStyle.none,skin.verticalScrollbar,pane);
+            GUILayout.BeginVertical(GUILayout.Width(column));
+            if(tab==0)Setup(c,e);if(tab==1)Record(c,e);if(tab==2)Follow(c,e);if(tab==3)Display(c,e);if(tab==4)Diagnostics(c,e);
+            GUI.enabled=true;
+            GUILayout.EndVertical();
+            GUILayout.EndScrollView();
+            PathRow("Output folder",app.DataRoot);
+            if(!string.IsNullOrEmpty(e.LastSavedDirectory))PathRow("Last session",e.LastSavedDirectory);
+            GUILayout.EndArea();GUI.skin=previousSkin;
+        }
+        private void Header(SessionEngine e)
+        {
+            bool connected=e.Source?.Connected==true;
+            GUILayout.Label("Full Body Follow  |  phase: "+e.Phase,heading);
+            GUILayout.Label("Input: "+(connected?"<color=#7CE38B>connected</color>":"<color=#FFB060>disconnected</color>")+" / "+e.ReceiveHz.ToString("F1")+" Hz  |  Render "+(1/Mathf.Max(.0001f,Time.unscaledDeltaTime)).ToString("F1")+" Hz",status);
             GUILayout.Label(app.head.Status+"  | Head delta "+e.HeadDelta.magnitude.ToString("F3")+" m  | yaw "+(float.IsNaN(e.HeadYawDelta)?"—":e.HeadYawDelta.ToString("F1")+"°"));
             if(e.HeadWarning)GUILayout.Label("WARNING: head/HMD difference exceeds threshold");
             if(!string.IsNullOrEmpty(e.Warning))GUILayout.Label(e.Warning);
             if(!string.IsNullOrEmpty(app.Error)){GUI.color=Color.yellow;GUILayout.Label(app.Error);GUI.color=Color.white;}
-            if(e.Busy && GUILayout.Button(e.Active?"STOP AND SAVE  (RMB + Space)":"CANCEL ALIGNMENT  (RMB + Space)"))app.Run(app.Stop);
-            tab=GUILayout.Toolbar(tab,new[]{"Setup","Record","Follow","Display","Check"});
-            scroll=GUILayout.BeginScrollView(scroll);
-            if(tab==0)Setup(c,e);if(tab==1)Record(c,e);if(tab==2)Follow(c,e);if(tab==3)Display(c,e);if(tab==4)Diagnostics(c,e);
-            GUILayout.Space(10);GUILayout.Label("Output: "+app.DataRoot);
-            if(!string.IsNullOrEmpty(e.LastSavedDirectory))GUILayout.Label("Last session: "+e.LastSavedDirectory);
-            GUILayout.EndScrollView();GUILayout.EndArea();
+            if(e.Busy)
+            {
+                GUI.backgroundColor=new Color(1f,.45f,.4f);
+                if(GUILayout.Button(e.Active?"STOP AND SAVE  (RMB + Space)":"CANCEL ALIGNMENT  (RMB + Space)",GUILayout.Height(30)))app.Run(app.Stop);
+                GUI.backgroundColor=Color.white;
+            }
+        }
+        // A read-only path with a button that puts it on the clipboard and one that opens the folder.
+        private void PathRow(string label,string path)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label,GUILayout.Width(88));
+            GUILayout.TextField(path,GUILayout.MinWidth(40));
+            bool justCopied=copied==path && Time.unscaledTime<copiedUntil;
+            if(GUILayout.Button(justCopied?"Copied":"Copy",GUILayout.Width(62))){GUIUtility.systemCopyBuffer=path;copied=path;copiedUntil=Time.unscaledTime+1.5f;}
+            if(GUILayout.Button("Open",GUILayout.Width(52)))app.Run(()=>Application.OpenURL(new Uri(path).AbsoluteUri));
+            GUILayout.EndHorizontal();
+        }
+        private bool Fold(string key,string title)
+        {
+            bool open=folds.TryGetValue(key,out bool value)&&value;bool enabled=GUI.enabled;GUI.enabled=true;
+            if(GUILayout.Button((open?"[-]  ":"[+]  ")+title,fold))open=!open;
+            GUI.enabled=enabled;folds[key]=open;return open;
         }
         private void Setup(AppConfig c,SessionEngine e)
         {
-            GUI.enabled=!e.Busy;
+            // idle: nothing is being recorded or aligned. offline: also not connected (input, body and interpretation are fixed while connected).
+            bool idle=!e.Busy,offline=idle && e.Source==null;
+            GUILayout.Label("Each session: work from 1 to 6",heading);
+
+            GUILayout.Label("1  Settings",step);GUI.enabled=idle;
             configPath=Text("Settings JSON",configPath);
-            GUILayout.BeginHorizontal();if(GUILayout.Button("Save settings"))app.Run(()=>app.SaveConfig(configPath));if(GUILayout.Button("Load settings"))app.Run(()=>{app.LoadConfig(configPath);edits.Clear();});GUILayout.EndHorizontal();
-            GUI.enabled=!e.Busy && e.Source==null;
-#if UNITY_EDITOR
-            c.input=(InputKind)GUILayout.Toolbar((int)c.input,new[]{"REBOCAP","Synthetic","File"});
-#endif
-            if(c.input==InputKind.Synthetic)c.motion=(MotionKind)GUILayout.Toolbar((int)c.motion,new[]{"T pose","Sine","Stepping"});
-            if(c.input==InputKind.File)c.replayDirectory=Text("Input directory (a recordings/ or diagnostics/ folder)",c.replayDirectory);
-            float port=Number("WebSocket port",c.port);if(port>=1 && port<=65535)c.port=(uint)port;
-            c.sdkUid=(long)Number("SDK connection id (0 is used by the client's 3D view)",c.sdkUid);
-            c.convention.order=(QuaternionOrder)GUILayout.Toolbar((int)c.convention.order,new[]{"x y z w","w x y z"});
-            c.convention.rotationSpace=(RotationSpace)GUILayout.Toolbar((int)c.convention.rotationSpace,new[]{"Local rotations","Global rotations"});
-            c.vertices.useWrists=GUILayout.Toggle(c.vertices.useWrists,"Use Wrists (off = Hands)");
-            c.vertices.useFootJoints=GUILayout.Toggle(c.vertices.useFootJoints,"Use Foot joints (off = Ankles)");
-            c.vertices.headOffsetSpace=(HeadOffsetSpace)GUILayout.Toolbar((int)c.vertices.headOffsetSpace,new[]{"Gravity offset","Head local offset"});
-            c.vertices.headOffset=Vector("Head vertex offset",c.vertices.headOffset);c.eyeOffset=Vector("Head-to-eye local offset",c.eyeOffset);
-            c.discontinuityThreshold=Number("Jump threshold (m)",c.discontinuityThreshold);c.headWarningThreshold=Number("Head warning (m)",c.headWarningThreshold);
-            GUILayout.Label("Body measurements: metres; every interval must be measured.");
-            bodyPath=Text("Skeleton JSON",bodyPath);
-            GUILayout.BeginHorizontal();
-            if(GUILayout.Button("Load skeleton"))app.Run(()=>{var s=JsonUtility.FromJson<Skeleton>(File.ReadAllText(bodyPath));s.Validate();c.skeleton=s;edits.Clear();});
-            if(GUILayout.Button("Save skeleton"))app.Run(()=>File.WriteAllText(bodyPath,JsonUtility.ToJson(c.skeleton,true)));
-            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();if(GUILayout.Button("Load settings"))app.Run(()=>{app.LoadConfig(configPath);edits.Clear();});if(GUILayout.Button("Save settings"))app.Run(()=>app.SaveConfig(configPath));GUILayout.EndHorizontal();
+
+            GUI.enabled=true;GUILayout.Label("2  Body  (while disconnected)",step);GUI.enabled=offline;
             if(c.skeleton.measurements.landmarks==null)c.skeleton.measurements.landmarks=new LandmarkMeasurements();
             landmarkPath=Text("Landmarks JSON (exported by Tools/body_measure.html)",landmarkPath);
             GUILayout.BeginHorizontal();
 #if UNITY_EDITOR
             if(GUILayout.Button("Browse…",GUILayout.Width(90))){string picked=UnityEditor.EditorUtility.OpenFilePanel("Landmarks JSON",Path.GetDirectoryName(landmarkPath),"json");if(!string.IsNullOrEmpty(picked))landmarkPath=picked;}
 #endif
-            if(GUILayout.Button("Import landmarks JSON and build 24 offsets"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(LandmarkFile.Parse(File.ReadAllText(landmarkPath)).ToBodyMeasurements());edits.Clear();showLandmarks=true;});
+            if(GUILayout.Button("Import landmarks JSON"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(LandmarkFile.Parse(File.ReadAllText(landmarkPath)).ToBodyMeasurements());edits.Clear();});
             GUILayout.EndHorizontal();
-            showLandmarks=GUILayout.Toggle(showLandmarks,"Enter surface landmarks instead (fills the 22 fields below)");
-            if(showLandmarks)
+            GUI.enabled=true;GUILayout.Label(c.skeleton.mockOnly?"Skeleton: MOCK — not for human measurements":"Skeleton: measured / loaded");
+
+            GUILayout.Label("3  Input",step);GUI.enabled=offline;
+#if UNITY_EDITOR
+            c.input=(InputKind)GUILayout.Toolbar((int)c.input,new[]{"REBOCAP","Synthetic","File"});
+#endif
+            if(c.input==InputKind.Synthetic)c.motion=(MotionKind)GUILayout.Toolbar((int)c.motion,new[]{"T pose","Sine","Stepping"});
+            if(c.input==InputKind.File)c.replayDirectory=Text("Input directory (a recordings/ or diagnostics/ folder)",c.replayDirectory);
+            GUI.enabled=idle;
+            if(e.Source==null)
             {
-                var landmarks=c.skeleton.measurements.landmarks;
-                GUILayout.Label("Stand upright against a wall, barefoot. Heights are from the floor to the landmark, in metres. Lengths are taken with a tape in T pose, on one side. See docs/fullbody_follow_spec.md §2.4.1.");
-                foreach(var (name,label) in LandmarkLabels){var field=typeof(LandmarkMeasurements).GetField(name);field.SetValue(landmarks,Number(label,(float)field.GetValue(landmarks)));}
-                GUILayout.Label("Fixed conventions: spine = (D - C) in 4 equal parts; hipDrop = 0; shoulderRise = 0.");
-                if(GUILayout.Button("Compute the 22 fields and build 24 offsets"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(landmarks.ToBodyMeasurements());edits.Clear();});
+                GUI.backgroundColor=new Color(.55f,.8f,1f);
+                if(GUILayout.Button("Connect input",GUILayout.Height(30)))app.Run(app.Connect);
+                GUI.backgroundColor=Color.white;
             }
-            foreach(var field in measurementFields)field.SetValue(c.skeleton.measurements,Number(field.Name,(float)field.GetValue(c.skeleton.measurements)));
-            c.skeleton.measurements.provenance=Text("Measurement record / source",c.skeleton.measurements.provenance);
-            if(GUILayout.Button("Build 24 offsets from these measurements"))app.Run(()=>c.skeleton=Skeleton.FromMeasurements(c.skeleton.measurements));
-            GUILayout.Label(c.skeleton.mockOnly?"MOCK SKELETON — not for human measurements":"Measured/loaded skeleton");
-            GUI.enabled=!e.Busy;
-            if(e.Source==null){if(GUILayout.Button("Connect input"))app.Run(app.Connect);}
-            else if(GUILayout.Button("Disconnect input"))app.Run(()=>{e.Disconnect();edits.Clear();});
-            GUILayout.Label("REBOCAP client checklist (manual confirmation)");
-            clientFolder=Text("REBOCAP client data folder",clientFolder);
-            if(GUILayout.Button("Read REBOCAP client settings (fills what can be read; then compare with the client by eye)"))app.Run(()=>{RebocapClientFiles.ApplyFolder(c.client,clientFolder,c.port);edits.Clear();});
-            if(!string.IsNullOrEmpty(c.client.sourceNote))GUILayout.Label(c.client.sourceNote);
-            c.client.sixAxis=GUILayout.Toggle(c.client.sixAxis,"6-axis mode");c.client.antiMagnetic=GUILayout.Toggle(c.client.antiMagnetic,"Anti-magnetic mode");
-            c.client.magneticTolerance=Number("Magnetic tolerance",c.client.magneticTolerance);
-            c.client.aiEngine=GUILayout.Toggle(c.client.aiEngine,"AI contact engine");c.client.groundIk=GUILayout.Toggle(c.client.groundIk,"Ground IK");
-            c.client.autoReset=GUILayout.Toggle(c.client.autoReset,"Automatic origin reset (must be OFF)");c.client.doubleTapReset=GUILayout.Toggle(c.client.doubleTapReset,"Chest double-tap reset (must be OFF)");
-            c.client.bufferMs=Number("PC buffer (ms)",c.client.bufferMs);c.client.magneticCalibrationUtc=Text("Magnetic calibration date/time",c.client.magneticCalibrationUtc);
+            else if(GUILayout.Button("Disconnect input",GUILayout.Height(30)))app.Run(()=>{e.Disconnect();edits.Clear();});
+
+            GUI.enabled=true;GUILayout.Label("4  REBOCAP client settings",step);GUI.enabled=idle;
+            if(GUILayout.Button("Read REBOCAP client settings"))app.Run(()=>{RebocapClientFiles.ApplyFolder(c.client,clientFolder,c.port);edits.Clear();folds["client"]=true;});
+            if(Fold("client","Client checklist values (compare with the client by eye)"))
+            {
+                clientFolder=Text("REBOCAP client data folder",clientFolder);
+                if(!string.IsNullOrEmpty(c.client.sourceNote))GUILayout.Label(c.client.sourceNote);
+                c.client.sixAxis=GUILayout.Toggle(c.client.sixAxis,"6-axis mode");c.client.antiMagnetic=GUILayout.Toggle(c.client.antiMagnetic,"Anti-magnetic mode");
+                c.client.magneticTolerance=Number("Magnetic tolerance",c.client.magneticTolerance);
+                c.client.aiEngine=GUILayout.Toggle(c.client.aiEngine,"AI contact engine");c.client.groundIk=GUILayout.Toggle(c.client.groundIk,"Ground IK");
+                c.client.autoReset=GUILayout.Toggle(c.client.autoReset,"Automatic origin reset (must be OFF)");c.client.doubleTapReset=GUILayout.Toggle(c.client.doubleTapReset,"Chest double-tap reset (must be OFF)");
+                c.client.bufferMs=Number("PC buffer (ms)",c.client.bufferMs);c.client.magneticCalibrationUtc=Text("Magnetic calibration date/time",c.client.magneticCalibrationUtc);
+            }
             c.client.confirmed=GUILayout.Toggle(c.client.confirmed,"I checked these values in PC mode");
-            c.registrationAxes=Text("Registration axes (-xyz or -xy-z)",c.registrationAxes);
+
+            GUI.enabled=true;GUILayout.Label("5  Skeleton registration: "+(e.Registered?"done":"required"),step);GUI.enabled=idle;
+            // The axes must be chosen explicitly (no default) until the choice is verified on hardware; the SDK's comment names "-xyz" for Unity.
+            int axes=Array.IndexOf(RegistrationAxes,c.registrationAxes);
+            int pickedAxes=GUILayout.Toolbar(axes,new[]{"axes  -xyz  (SDK note: Unity)","axes  -xy-z"});
+            if(pickedAxes>=0 && pickedAxes!=axes)c.registrationAxes=RegistrationAxes[pickedAxes];
+            if(axes<0)GUILayout.Label("Choose the registration axes above, then register.");
             if(GUILayout.Button("Register measured skeleton + 12 foot contacts"))app.Run(app.RegisterSkeleton);
-            c.registrationVerified=GUILayout.Toggle(c.registrationVerified,"Registration axes and effect verified on hardware");
-            c.convention.hardwareVerified=GUILayout.Toggle(c.convention.hardwareVerified,"Quaternion order, rotation space and axes verified on hardware");
-            c.convention.verificationNote=Text("Hardware verification notes",c.convention.verificationNote);
-            GUILayout.Label("Room alignment: "+(e.Aligned?e.AlignmentMethod:"required"));
+
+            GUI.enabled=true;GUILayout.Label("6  Room alignment: "+(e.Aligned?e.AlignmentMethod:"required"),step);GUI.enabled=idle;
             if(GUILayout.Button("Align to HMD: face forward, remain still 3 s"))app.Run(()=>e.BeginAlignment(app.head.TrackingValid));
-            manualX=Text("Manual room X (m)",manualX);manualZ=Text("Manual room Z (m)",manualZ);manualYaw=Text("Manual yaw (degrees)",manualYaw);
-            if(GUILayout.Button("Apply manual alignment (performer without HMD)"))app.Run(()=>e.SetManualAlignment(new RoomTransform{translation=new Vector3(Parse(manualX),0,Parse(manualZ)),yawDegrees=Parse(manualYaw)}));
+            if(Fold("manual","Manual alignment (performer without HMD)"))
+            {
+                manualX=Text("Manual room X (m)",manualX);manualZ=Text("Manual room Z (m)",manualZ);manualYaw=Text("Manual yaw (degrees)",manualYaw);
+                if(GUILayout.Button("Apply manual alignment"))app.Run(()=>e.SetManualAlignment(new RoomTransform{translation=new Vector3(Parse(manualX),0,Parse(manualZ)),yawDegrees=Parse(manualYaw)}));
+            }
+
+            GUI.enabled=true;GUILayout.Space(14);GUILayout.Label("Changed rarely",heading);
+            if(Fold("verify","Hardware verification (first time on a device)"))
+            {
+                GUI.enabled=idle;
+                c.registrationVerified=GUILayout.Toggle(c.registrationVerified,"Registration axes and effect verified on hardware");
+                c.convention.hardwareVerified=GUILayout.Toggle(c.convention.hardwareVerified,"Quaternion order, rotation space and axes verified on hardware");
+                c.convention.verificationNote=Text("Hardware verification notes",c.convention.verificationNote);
+            }
+            GUI.enabled=true;
+            if(Fold("connection","Connection and rotation convention  (while disconnected)"))
+            {
+                GUI.enabled=offline;
+                float port=Number("WebSocket port",c.port);if(port>=1 && port<=65535)c.port=(uint)port;
+                c.sdkUid=(long)Number("SDK connection id (0 is used by the client's 3D view)",c.sdkUid);
+                c.convention.order=(QuaternionOrder)GUILayout.Toolbar((int)c.convention.order,new[]{"x y z w","w x y z"});
+                c.convention.rotationSpace=(RotationSpace)GUILayout.Toolbar((int)c.convention.rotationSpace,new[]{"Local rotations","Global rotations"});
+            }
+            GUI.enabled=true;
+            if(Fold("vertices","Vertices, offsets and thresholds  (while disconnected)"))
+            {
+                GUI.enabled=offline;
+                c.vertices.useWrists=GUILayout.Toggle(c.vertices.useWrists,"Use Wrists (off = Hands)");
+                c.vertices.useFootJoints=GUILayout.Toggle(c.vertices.useFootJoints,"Use Foot joints (off = Ankles)");
+                c.vertices.headOffsetSpace=(HeadOffsetSpace)GUILayout.Toolbar((int)c.vertices.headOffsetSpace,new[]{"Gravity offset","Head local offset"});
+                c.vertices.headOffset=Vector("Head vertex offset",c.vertices.headOffset);c.eyeOffset=Vector("Head-to-eye local offset",c.eyeOffset);
+                c.discontinuityThreshold=Number("Jump threshold (m)",c.discontinuityThreshold);c.headWarningThreshold=Number("Head warning (m)",c.headWarningThreshold);
+            }
+            GUI.enabled=true;
+            if(Fold("body","Body measurements by hand  (while disconnected)"))
+            {
+                GUI.enabled=offline;
+                GUILayout.Label("Body measurements: metres; every interval must be measured.");
+                bodyPath=Text("Skeleton JSON",bodyPath);
+                GUILayout.BeginHorizontal();
+                if(GUILayout.Button("Load skeleton"))app.Run(()=>{var s=JsonUtility.FromJson<Skeleton>(File.ReadAllText(bodyPath));s.Validate();c.skeleton=s;edits.Clear();});
+                if(GUILayout.Button("Save skeleton"))app.Run(()=>File.WriteAllText(bodyPath,JsonUtility.ToJson(c.skeleton,true)));
+                GUILayout.EndHorizontal();
+                showLandmarks=GUILayout.Toggle(showLandmarks,"Enter surface landmarks here (fills the 22 fields below)");
+                if(showLandmarks)
+                {
+                    var landmarks=c.skeleton.measurements.landmarks;
+                    GUILayout.Label("Stand upright against a wall, barefoot. Heights are from the floor to the landmark, in metres. Lengths are taken with a tape in T pose, on one side. See docs/fullbody_follow_spec.md §2.4.1.");
+                    foreach(var (name,label) in LandmarkLabels){var field=typeof(LandmarkMeasurements).GetField(name);field.SetValue(landmarks,Number(label,(float)field.GetValue(landmarks)));}
+                    GUILayout.Label("Fixed conventions: spine = (D - C) in 4 equal parts; hipDrop = 0; shoulderRise = 0.");
+                    if(GUILayout.Button("Compute the 22 fields and build 24 offsets"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(landmarks.ToBodyMeasurements());edits.Clear();});
+                }
+                foreach(var field in measurementFields)field.SetValue(c.skeleton.measurements,Number(field.Name,(float)field.GetValue(c.skeleton.measurements)));
+                c.skeleton.measurements.provenance=Text("Measurement record / source",c.skeleton.measurements.provenance);
+                if(GUILayout.Button("Build 24 offsets from these measurements"))app.Run(()=>c.skeleton=Skeleton.FromMeasurements(c.skeleton.measurements));
+            }
             GUI.enabled=true;
         }
         private void Record(AppConfig c,SessionEngine e)
@@ -235,6 +357,7 @@ namespace FullBodyFollow
         {
             GUILayout.Label("Hardware checks are NOT automatically considered verified. Raw diagnostics can be captured before convention/registration approval.");
             GUI.enabled=!e.Busy;if(GUILayout.Button("Start diagnostic raw capture"))app.Run(e.BeginDiagnostics);GUI.enabled=true;
+            GUILayout.Label("After STOP AND SAVE, the saved folder appears as \"Last session\" at the bottom of this panel. Copy puts its path on the clipboard; to replay it, paste the path into Setup > 3 Input > File.");
             if(e.Latest!=null)
             {
                 GUILayout.Label("frame="+e.Latest.index+" tp_ms="+e.Latest.tpMs+" callback thread="+e.Latest.callbackThreadId+" contact="+e.Latest.staticIndex);
@@ -243,7 +366,8 @@ namespace FullBodyFollow
             }
             GUILayout.Label("Check T pose, one bent arm, forward/right/up signs, floor height, both registration axes, reset settings, 10-minute head drift, sensor/HMD interference, AI/IK timing, buffer, display intervals. Record results in docs/fullbody_follow_spec.md §10.");
         }
-        private static string Text(string label,string value){GUILayout.Label(label);return GUILayout.TextField(value??"");}
+        // MinWidth keeps a long value (a path) from widening the panel; the text scrolls inside the field instead.
+        private static string Text(string label,string value){GUILayout.Label(label);return GUILayout.TextField(value??"",GUILayout.MinWidth(40));}
         private float Number(string label,float value)
         {
             if(!GUI.enabled){Text(label,value.ToString("R",CultureInfo.InvariantCulture));return value;}

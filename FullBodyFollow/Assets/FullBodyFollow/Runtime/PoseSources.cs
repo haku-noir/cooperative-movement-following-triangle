@@ -90,13 +90,15 @@ namespace FullBodyFollow
     }
     public sealed class RebocapSource : QueuedSource
     {
-        private readonly SessionClock clock;private readonly uint port;private readonly long uid;private RebocapWsSdk.RebocapWsSdk sdk;
+        private readonly SessionClock clock;private readonly uint port;private readonly long uid;private readonly bool globalRotations;private RebocapWsSdk.RebocapWsSdk sdk;
+        private volatile bool spaceMismatchReported;
         private volatile bool closing;
-        public RebocapSource(SessionClock clock,uint port,long uid=1){this.clock=clock;this.port=port;this.uid=uid;}
+        public RebocapSource(SessionClock clock,uint port,long uid=1,bool globalRotations=false){this.clock=clock;this.port=port;this.uid=uid;this.globalRotations=globalRotations;}
         public override void Start()
         {
             if(port==0 || port>65535)throw new ArgumentException("Port must be 1–65535.");
-            closing=false;sdk=new RebocapWsSdk.RebocapWsSdk(CoordinateSpaceType.UnityCoordinate);
+            // Ask the SDK explicitly for the rotation space the application will compute with (see Install-RebocapSdk.ps1 for the wrapper patch).
+            closing=false;spaceMismatchReported=false;sdk=new RebocapWsSdk.RebocapWsSdk(CoordinateSpaceType.UnityCoordinate,globalRotations);
             sdk.SetPoseMsgCallback(OnPose);sdk.SetExceptionCloseCallback(OnDisconnect);
             // The client rejects other names and a connection id that is already in use (observed 2026-11-25:
             // "reborn_app" with id 1 opens, id 0 is taken by the client's own 3D view, other names return 3).
@@ -113,9 +115,34 @@ namespace FullBodyFollow
                 var f=new RawFrame {recvTime=received,tpMs=(msg.Tp.Ticks-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).Ticks)/TimeSpan.TicksPerMillisecond,
                     staticIndex=msg.StaticIndex,trans=new Vector3(msg.Trans[0],msg.Trans[1],msg.Trans[2]),callbackThreadId=Thread.CurrentThread.ManagedThreadId};
                 for(int j=0;j<24;j++)for(int k=0;k<4;k++)f.q[j*4+k]=msg.Pose24[j,k];Enqueue(f);
+                // Checked on every frame: the native library keeps the choice per process, so it must not change under a running session.
+                if(!spaceMismatchReported)
+                {
+                    bool? sent=SentGlobalRotations(f.q);
+                    if(sent.HasValue && sent.Value!=globalRotations){spaceMismatchReported=true;Notice(received,"rotation_space_mismatch");}
+                }
             }
             catch(Exception e){Notice(received,"callback_error: "+e.Message);}
         }
+        /// <summary>
+        /// Tells from one frame which rotation space the SDK is sending. The toe and finger joints (10, 11, 22, 23) have no sensor:
+        /// with global rotations the SDK repeats the parent's rotation there, with local rotations it sends identity.
+        /// Returns null while the parents (feet 7, 8 and hands 20, 21) are themselves at identity, or if the joints disagree.
+        /// </summary>
+        public static bool? SentGlobalRotations(float[] q)
+        {
+            int global=0,local=0;
+            foreach(var (parent,child) in new[]{(7,10),(8,11),(20,22),(21,23)})
+            {
+                if(IsIdentity(q,parent))continue;
+                bool same=true;for(int k=0;k<4;k++)if(Mathf.Abs(q[parent*4+k]-q[child*4+k])>1e-5f)same=false;
+                if(same)global++;else if(IsIdentity(q,child))local++;
+            }
+            if(global>0 && local==0)return true;
+            if(local>0 && global==0)return false;
+            return null;
+        }
+        private static bool IsIdentity(float[] q,int joint)=>Mathf.Abs(q[joint*4])<1e-5f && Mathf.Abs(q[joint*4+1])<1e-5f && Mathf.Abs(q[joint*4+2])<1e-5f && Mathf.Abs(Mathf.Abs(q[joint*4+3])-1)<1e-5f;
         private void OnDisconnect(RebocapWsSdk.RebocapWsSdk self){connected=false;if(!closing)Notice(clock.Now,"disconnected");}
         public int Register(Skeleton skeleton,string axes)
         {

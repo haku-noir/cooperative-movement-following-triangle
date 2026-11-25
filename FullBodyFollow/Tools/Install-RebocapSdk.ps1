@@ -16,7 +16,7 @@ $taskProject = Split-Path -Parent $PSScriptRoot
 $taskTarget = Join-Path $taskProject 'Assets\ThirdParty\Rebocap'
 $taskUrl = 'https://doc.rebocap.com/ja/img/files/csharp_sdk_with_demo_v2.zip'
 $taskArchiveHash = 'F0677E2406DBCE0EDB095FE21C87B26032DE76FCD6A4430F96FC6D38ABB4D4BF'
-$taskSourceHash = '1AFD9B0C2A36679B1AE5A4A256B16DB99CF8235E78C6F1A8D78FA561093058C3'
+$taskSourceHash = '7460B1503D3E39B4394438572A64B38D7079BB2A1FF83A26F5C9235FE89AD20D'
 $taskDllHash = '0EDAFCE6C520BB4EB2832CDAE7B47A23723DA0972492FA97322E7D53D2533996'
 $taskSourcePath = Join-Path $taskTarget 'RebocapWsSdk.cs'
 $taskPluginPath = Join-Path $taskTarget 'Plugins'
@@ -84,7 +84,17 @@ $taskEdits = @(
        '            GC.SuppressFinalize(this);' + $n +
        '        }' + $n)),
     @('            rebocap_ws_sdk_close(_handle);', '            if (_handle != IntPtr.Zero) rebocap_ws_sdk_close(_handle);'),
-    @('private readonly IntPtr _handle;', 'private IntPtr _handle;')
+    @('private readonly IntPtr _handle;', 'private IntPtr _handle;'),
+    # Integration patch: the native rebocap_ws_sdk_new takes a second argument (0 = rotations relative to the parent,
+    # 1 = global rotations) that the v2 wrapper does not pass, which leaves the choice to whatever the register holds.
+    # Checked against the running client on 2026-11-25: 0 gives identity in the unmapped toe and finger joints,
+    # 1 repeats the parent's rotation there, and the unpatched call behaved like 1.
+    @('            _handle = rebocap_ws_sdk_new((int)coordinateSpaceType);',
+      '            _handle = rebocap_ws_sdk_new((int)coordinateSpaceType, globalRotations ? 1 : 0);'),
+    @('        public RebocapWsSdk(CoordinateSpaceType coordinateSpaceType=CoordinateSpaceType.UnityCoordinate)',
+      '        public RebocapWsSdk(CoordinateSpaceType coordinateSpaceType=CoordinateSpaceType.UnityCoordinate, bool globalRotations=false)'),
+    @('        private static extern IntPtr rebocap_ws_sdk_new(int coordinateType);',
+      '        private static extern IntPtr rebocap_ws_sdk_new(int coordinateType, int useGlobalRotation);')
 )
 foreach ($taskEdit in $taskEdits) {
     $taskCount = [regex]::Matches($taskText, [regex]::Escape($taskEdit[0])).Count

@@ -67,7 +67,7 @@ namespace FullBodyFollow
                 var recording=Recording.LoadForReplay(config.replayDirectory);config.skeleton=JsonCopy.Of(recording.meta.settings.skeleton);config.convention=JsonCopy.Of(recording.meta.settings.convention);
                 source=new FileSource(clock,recording.frames);
             }
-            else source=new RebocapSource(clock,config.port,config.sdkUid);
+            else source=new RebocapSource(clock,config.port,config.sdkUid,config.convention.rotationSpace==RotationSpace.Global);
             Engine.Connect(source);
         }
         public void RegisterSkeleton()

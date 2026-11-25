@@ -188,6 +188,24 @@ namespace FullBodyFollow.Tests
             StringAssert.Contains("pc.cal_pc_auto_reset_interval=0",report);StringAssert.Contains("config.data 2026-11-24T08:52:00Z",report);StringAssert.Contains("current_device_info.json missing",report);
             Assert.Throws<InvalidOperationException>(()=>c.Validate());
         }
+        [Test] public void RotationSpaceSentByTheSdkIsRecognisedFromUnmappedJoints()
+        {
+            var foot=Quaternion.Euler(10,20,5);var hand=Quaternion.Euler(-30,80,15);
+            float[] Frame(bool global)
+            {
+                var f=RawFrame.Identity(Vector3.up);
+                void Set(int joint,Quaternion value){f.q[joint*4]=value.x;f.q[joint*4+1]=value.y;f.q[joint*4+2]=value.z;f.q[joint*4+3]=value.w;}
+                Set(7,foot);Set(8,foot);Set(20,hand);Set(21,hand);
+                if(global){Set(10,foot);Set(11,foot);Set(22,hand);Set(23,hand);}
+                return f.q;
+            }
+            Assert.AreEqual(true,RebocapSource.SentGlobalRotations(Frame(true)));
+            Assert.AreEqual(false,RebocapSource.SentGlobalRotations(Frame(false)));
+            // Feet and hands at identity say nothing; contradicting joints are not decided either.
+            Assert.IsNull(RebocapSource.SentGlobalRotations(RawFrame.Identity(Vector3.up).q));
+            var mixed=Frame(true);mixed[22*4]=0;mixed[22*4+1]=0;mixed[22*4+2]=0;mixed[22*4+3]=1;
+            Assert.IsNull(RebocapSource.SentGlobalRotations(mixed));
+        }
         [Test] public void InstalledClientFilesCanBeReadWhenTheClientIsOnThisMachine()
         {
             Assume.That(File.Exists(Path.Combine(RebocapClientFiles.DefaultFolder,RebocapClientFiles.ConfigName)),"REBOCAP client is not installed here.");

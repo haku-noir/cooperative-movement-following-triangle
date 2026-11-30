@@ -48,6 +48,8 @@ namespace FullBodyFollow
             ("footWidth","Foot: widest part"),
             ("heelBehindAnkle","Foot: heel end to the point below the lateral malleolus (horizontal)"),
             ("ankleToToe","Foot: point below the lateral malleolus to the base joint of the big toe (horizontal)"),
+            ("handThickness","Caliper, for the contact calibration (0 = not measured): hand thickness, back of the hand to the palm at the base joint of the middle finger"),
+            ("ankleBreadth","Caliper, for the contact calibration (0 = not measured): ankle breadth, inner to outer ankle bone"),
         };
         private void Start()
         {
@@ -251,7 +253,7 @@ namespace FullBodyFollow
                     var landmarks=c.skeleton.measurements.landmarks;
                     GUILayout.Label("Stand upright against a wall, barefoot. Heights are from the floor to the landmark, in metres. Lengths are taken with a tape in T pose, on one side. See docs/fullbody_follow_spec.md §2.4.1.");
                     foreach(var (name,label) in LandmarkLabels){var field=typeof(LandmarkMeasurements).GetField(name);field.SetValue(landmarks,Number(label,(float)field.GetValue(landmarks)));}
-                    GUILayout.Label("Fixed conventions: spine = (D - C) in 4 equal parts; hipDrop = 0; shoulderRise = 0.");
+                    GUILayout.Label("Fixed conventions: spine = (D - C) in 4 equal parts; hipDrop = 0; shoulderRise = 0. The two caliper values do not enter the 22 fields.");
                     if(GUILayout.Button("Compute the 22 fields and build 24 offsets"))app.Run(()=>{c.skeleton=Skeleton.FromMeasurements(landmarks.ToBodyMeasurements());edits.Clear();});
                 }
                 foreach(var field in measurementFields)field.SetValue(c.skeleton.measurements,Number(field.Name,(float)field.GetValue(c.skeleton.measurements)));

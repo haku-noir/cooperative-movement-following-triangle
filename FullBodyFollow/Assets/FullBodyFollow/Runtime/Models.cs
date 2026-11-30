@@ -52,6 +52,8 @@ namespace FullBodyFollow
         public float upperArm, forearm, hand, thigh, shank, ankleHeight, footLength, footWidth;
         public float pelvisToSpine1, spine1ToSpine2, spine2ToSpine3, spine3ToNeck, neckToHead;
         public float collarWidth, collarRise, shoulderRise, hipDrop, ankleToToe, heelBehindAnkle;
+        // Body-surface dimensions used only by the contact calibration (docs/fullbody_follow_spec.md §2.4.2). 0 = not measured.
+        public float handThickness, ankleBreadth;
         public string provenance = "Measured in metres; no inferred anthropometric ratios";
         public LandmarkMeasurements landmarks = new LandmarkMeasurements();
     }
@@ -86,8 +88,12 @@ namespace FullBodyFollow
         public float stature, ankleHeight, kneeHeight, trochanterHeight, c7Height, acromionHeight, earHeight;
         public float acromionBreadth, asisBreadth, sternalBreadth, upperArm, forearm, hand;
         public float footLength, footWidth, heelBehindAnkle, ankleToToe;
+        // Caliper measurements for the contact calibration (§2.4.2). Optional: 0 = not measured; they do not enter the 22 fields.
+        public float handThickness, ankleBreadth;
         public BodyMeasurements ToBodyMeasurements()
         {
+            foreach (float x in new[] { handThickness, ankleBreadth })
+                if (!float.IsFinite(x) || x < 0) throw new ArgumentException("Hand thickness and ankle breadth must be positive metres, or 0 when not measured.");
             foreach (float x in new[] { stature, ankleHeight, kneeHeight, trochanterHeight, c7Height, acromionHeight, earHeight,
                 acromionBreadth, asisBreadth, sternalBreadth, upperArm, forearm, hand, footLength, footWidth, heelBehindAnkle, ankleToToe })
                 if (!float.IsFinite(x) || x <= 0) throw new ArgumentException("Every landmark measurement must be a positive number of metres.");
@@ -109,6 +115,7 @@ namespace FullBodyFollow
                 neckToHead = earHeight - c7Height,
                 collarWidth = sternalBreadth, collarRise = acromionHeight - spine3Height, shoulderRise = 0, hipDrop = 0,
                 ankleToToe = ankleToToe, heelBehindAnkle = heelBehindAnkle,
+                handThickness = handThickness, ankleBreadth = ankleBreadth,
                 provenance = Convention, landmarks = this
             };
         }
@@ -139,6 +146,8 @@ namespace FullBodyFollow
                 if(!float.IsFinite(x) || x<0)throw new ArgumentException("Body offsets must be finite nonnegative metres.");
             if (m.shoulderWidth <= m.collarWidth || m.heelBehindAnkle < 0 || m.heelBehindAnkle >= m.footLength)
                 throw new ArgumentException("Invalid collar/shoulder or heel/foot dimensions.");
+            foreach (float x in new[] { m.handThickness, m.ankleBreadth })
+                if (!float.IsFinite(x) || x < 0) throw new ArgumentException("Hand thickness and ankle breadth must be positive metres, or 0 when not measured.");
             var s = new Skeleton { measurements = m, provenance = m.provenance };
             var o = s.offsets;
             o[1] = new Vector3(-m.hipWidth / 2, -m.hipDrop, 0); o[2] = new Vector3(m.hipWidth / 2, -m.hipDrop, 0);
@@ -161,7 +170,7 @@ namespace FullBodyFollow
                 footLength = .25f, footWidth = .1f, pelvisToSpine1 = .1f, spine1ToSpine2 = .12f,
                 spine2ToSpine3 = .12f, spine3ToNeck = .12f, neckToHead = .15f,
                 collarWidth = .16f, collarRise = .06f, shoulderRise = .02f, hipDrop = .04f,
-                ankleToToe = .15f, heelBehindAnkle = .06f, provenance = "Synthetic test fixture; NOT anthropometric defaults" });
+                ankleToToe = .15f, heelBehindAnkle = .06f, handThickness = .028f, ankleBreadth = .07f, provenance = "Synthetic test fixture; NOT anthropometric defaults" });
             s.mockOnly = true; return s;
         }
     }

@@ -65,13 +65,14 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <button type="button" data-view="body" aria-pressed="true">1. 立った姿勢</button>
 <button type="button" data-view="arm" aria-pressed="false">2. 腕</button>
 <button type="button" data-view="foot" aria-pressed="false">3. 足</button>
+<button type="button" data-view="caliper" aria-pressed="false">4. ノギス</button>
 </div>
 <svg id="fig" viewBox="0 80 590 870" role="img" aria-label="体表の目印の図" font-family="'Yu Gothic UI','Meiryo','Hiragino Sans',sans-serif" font-size="16">
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#1f5fae" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
 <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#e6007e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
 </defs>
-<rect x="0" y="0" width="1200" height="1030" fill="#ffffff"/>
+<rect x="0" y="0" width="1800" height="1030" fill="#ffffff"/>
 <g fill="#eceae3" stroke="#8a887f" stroke-width="1.5">
 <ellipse cx="330" cy="170" rx="40" ry="50"/><rect x="314" y="214" width="32" height="40"/>
 <path d="M241 271Q330 236 419 271L405 420L400 520L260 520L255 420Z"/>
@@ -143,6 +144,27 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <text x="772" y="906" font-weight="bold">踵の端 → くるぶしの真下</text>
 <text x="880" y="972" text-anchor="middle" font-weight="bold">足の長さ（踵の端 → 最も長い指の先）</text>
 </g>
+<g fill="#eceae3" stroke="#8a887f" stroke-width="1.5">
+<path d="M1230 175L1440 185L1640 207Q1656 220 1640 233L1440 255L1230 265Z"/>
+<rect x="1380" y="330" width="80" height="130" rx="14"/><ellipse cx="1376" cy="456" rx="13" ry="17"/><ellipse cx="1464" cy="446" rx="13" ry="17"/>
+<path d="M1368 470Q1420 456 1472 470L1486 500Q1420 512 1354 500Z"/>
+</g>
+<line x1="1280" y1="508" x2="1560" y2="508" stroke="#1d1d1b" stroke-width="2"/>
+<g stroke="#1f5fae" stroke-width="1" stroke-dasharray="5 4" fill="none">
+<line x1="1440" y1="146" x2="1440" y2="183"/><line x1="1363" y1="456" x2="1300" y2="456"/><line x1="1477" y1="446" x2="1540" y2="446"/>
+</g>
+<g stroke="#1f5fae" stroke-width="2" fill="none">
+<line x1="1470" y1="190" x2="1470" y2="250" marker-start="url(#a)" marker-end="url(#a)"/><line x1="1368" y1="451" x2="1472" y2="451" marker-start="url(#a)" marker-end="url(#a)"/>
+</g>
+<g fill="#1d1d1b">
+<text x="1220" y="112" font-weight="bold">手の厚み（横から見た図）</text>
+<text x="1440" y="140" text-anchor="middle" font-weight="bold">中指の付け根の関節</text>
+<text x="1300" y="168" font-size="13" fill="#55534d">手の甲</text><text x="1300" y="286" font-size="13" fill="#55534d">手のひら</text>
+<text x="1236" y="225" font-size="13" fill="#55534d">手首</text><text x="1600" y="225" font-size="13" fill="#55534d">指先</text>
+<text x="1220" y="318" font-weight="bold">足首の幅（右足を前から見た図）</text>
+<text x="1294" y="461" text-anchor="end" font-weight="bold">外くるぶし</text><text x="1546" y="451" font-weight="bold">内くるぶし</text>
+<text x="1568" y="514" fill="#55534d">床</text>
+</g>
 <g id="points"></g>
 <g id="overlays"></g>
 </svg>
@@ -162,7 +184,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <label class="note" style="display:block;margin-top:8px">メモ<textarea id="note" rows="2"></textarea></label>
 </div>
 <div class="card" style="margin-top:12px">
-<p class="note" style="margin:0">裸足で、壁に背を付けてまっすぐ立ちます。高さは床から目印まで鉛直に測ります。腕と足は片側だけ測ります（骨格は左右対称に作ります）。</p>
+<p class="note" style="margin:0">裸足で、壁に背を付けてまっすぐ立ちます。高さは床から目印まで鉛直に測ります。腕と足は片側だけ測ります（骨格は左右対称に作ります）。最後の 2 つ（手の厚み、足首の幅）は、接触キャリブレーションを行うときだけ使います。</p>
 <div id="form"></div>
 <div id="status" class="status" role="status"></div>
 <div class="bar">
@@ -181,7 +203,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 </main>
 <script>
 "use strict";
-const VIEWS={body:"0 80 590 870",legs:"0 500 590 450",arm:"600 40 600 380",foot:"600 520 600 470"};
+const VIEWS={body:"0 80 590 870",legs:"0 500 590 450",arm:"600 40 600 380",foot:"600 520 600 470",caliper:"1200 80 600 460"};
 const TAB={legs:"body"};
 // 膝より下の目印（A・B）は、図を下半身へ寄せて大きく見せる。
 const V=(x,y)=>({v:y>=650?"legs":"body",guide:`M160 ${y}H${x}`,arrow:`M190 918V${y+2}`,dots:[[x,y]]});
@@ -204,8 +226,11 @@ const FIELDS=[
  {g:"足（床に置いて、片側）",k:"footWidth",b:"足",c:"b",n:"足の幅",h:"上から見て最も広いところ",o:{v:"foot",arrow:"M1140 570V624",dots:[[1030,566],[1030,628]]}},
  {g:"足（床に置いて、片側）",k:"heelBehindAnkle",b:"足",c:"b",n:"踵の端 → くるぶしの真下",h:"踵の後ろの端 → 外くるぶしの真下の点（床の上での前後の距離）",o:L("foot",685,755,900,[[680,800],[760,800]])},
  {g:"足（床に置いて、片側）",k:"ankleToToe",b:"足",c:"b",n:"くるぶしの真下 → 親指の付け根",h:"外くるぶしの真下の点 → 親指の付け根の関節（床の上での前後の距離）",o:L("foot",765,963,830,[[760,800],[968,800]])},
+ // 接触キャリブレーションだけが使う 2 つの値。空欄でもエクスポートできる（0 として書き出す）。22 の欄には入らない。
+ {g:"接触キャリブレーション用（ノギス、片側。空欄でもよい）",k:"handThickness",b:"厚",c:"b",n:"手の厚み",h:"中指の付け根の関節の位置で、手の甲 → 手のひら。ノギスで軽く挟む",o:{v:"caliper",arrow:"M1440 189V251",dots:[[1440,185],[1440,255]]},optional:true},
+ {g:"接触キャリブレーション用（ノギス、片側。空欄でもよい）",k:"ankleBreadth",b:"幅",c:"b",n:"足首の幅",h:"内くるぶし → 外くるぶし（最も出たところどうし）。ノギスで挟む",o:{v:"caliper",arrow:"M1368 451H1472",dots:[[1363,456],[1477,446]]},optional:true},
 ];
-const KEYS=FIELDS.map(f=>f.k), META=["subjectId","measuredAt","measuredBy","note"], STORE="fullbodyfollow-landmarks-draft";
+const KEYS=FIELDS.map(f=>f.k), REQUIRED=FIELDS.filter(f=>!f.optional).map(f=>f.k), OPTIONAL=FIELDS.filter(f=>f.optional).map(f=>f.k), META=["subjectId","measuredAt","measuredBy","note"], STORE="fullbodyfollow-landmarks-draft";
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 const el=(tag,attrs,parent)=>{const e=document.createElementNS(NS,tag);for(const a in attrs)e.setAttribute(a,attrs[a]);parent.appendChild(e);return e;};
 
@@ -252,8 +277,9 @@ function metres(){
 }
 function check(m){
   const errors=[],name=k=>FIELDS.find(f=>f.k===k).n;
-  const missing=KEYS.filter(k=>!(m[k]>0));
+  const missing=REQUIRED.filter(k=>!(m[k]>0));
   if(missing.length)errors.push("未入力、または 0 以下の欄があります："+missing.map(name).join("、"));
+  for(const k of OPTIONAL)if($("in_"+k).value.trim()!==""&&!(m[k]>0))errors.push(`「${name(k)}」は正の値を入れるか、空欄にしてください。`);
   const order=["ankleHeight","kneeHeight","trochanterHeight","c7Height","earHeight","stature"];
   for(let i=0;i+1<order.length;i++)if(m[order[i]]>0&&m[order[i+1]]>0&&!(m[order[i]]<m[order[i+1]]))errors.push(`高さの順が逆です：「${name(order[i])}」は「${name(order[i+1])}」より低いはずです。`);
   const spine3=m.trochanterHeight+3*(m.c7Height-m.trochanterHeight)/4;
@@ -277,7 +303,8 @@ function update(){
   const m=metres(),r=check(m);
   document.querySelectorAll(".row").forEach(row=>row.classList.toggle("missing",$("in_"+row.dataset.k).value.trim()!==""&&!(m[row.dataset.k]>0)));
   const s=$("status");s.className="status "+(r.errors.length?"bad":"ok");
-  s.innerHTML=r.errors.length?r.errors.map(e=>"・"+e).join("<br>"):"すべての欄が入り、矛盾はありません。エクスポートできます。";
+  const blank=OPTIONAL.filter(k=>!(m[k]>0)).map(k=>FIELDS.find(f=>f.k===k).n);
+  s.innerHTML=r.errors.length?r.errors.map(e=>"・"+e).join("<br>"):"必要な欄が入り、矛盾はありません。エクスポートできます。"+(blank.length?"<br>空欄："+blank.join("、")+"（接触キャリブレーションを行うときに必要です。Unity の画面でも入力できます）":"");
   $("derived").querySelector("tbody").innerHTML=derive(m).map(([k,f,v])=>`<tr><td>${k}</td><td>${f}</td><td class="n">${Number.isFinite(v)?v.toFixed(4):"—"}</td></tr>`).join("");
   save();
 }
@@ -290,6 +317,7 @@ function restore(){
 }
 function exportObject(){
   const m=metres();
+  for(const k of OPTIONAL)if(!(m[k]>0))m[k]=0;
   return {format:"fullbodyfollow-landmarks",convention:"landmarks-v1",unit:"m",subjectId:$("subjectId").value.trim(),measuredAt:$("measuredAt").value,measuredBy:$("measuredBy").value.trim(),note:$("note").value.trim(),landmarks:m};
 }
 function exportJson(){

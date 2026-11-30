@@ -46,16 +46,44 @@ namespace FullBodyFollow
         private double next,start;
         private long frame;
         public bool Static;
+        // Contact calibration check: while this is zero or more, the synthetic body moves into that contact step's pose and holds it
+        // (ContactDemo). The application sets it from the open step; -1 gives the ordinary motion.
+        public int ContactStep=-1;
+        public const double ContactTransitionSeconds=1.2;
+        private const int NoBlend=int.MinValue,Leaving=int.MinValue+1;
+        private Skeleton contactBody;
+        private RawFrame blendFrom,blendTo,last;
+        private int blendStep=NoBlend;
+        private double blendStart;
         public SyntheticSource(SessionClock clock,Skeleton skeleton,MotionKind motion){this.clock=clock;this.skeleton=skeleton;this.motion=motion;}
         public override void Start(){start=next=clock.Now;frame=0;connected=true;}
         public override void Tick(double now)
         {
             while(connected && next<=now)
             {
-                var f=Generate(frame/60.0,skeleton,Static?MotionKind.TPose:motion);
+                var f=Next(frame/60.0);last=f;
                 f.tpMs=1700000000000L+(long)Math.Round(frame*1000.0/60);f.recvTime=next;f.callbackThreadId=Thread.CurrentThread.ManagedThreadId;Enqueue(f);
                 frame++;next=start+frame/60.0;
             }
+        }
+        private RawFrame Next(double time)
+        {
+            if(ContactStep<0)
+            {
+                var plain=Generate(time,skeleton,Static?MotionKind.TPose:motion);
+                if(blendStep==NoBlend)return plain;
+                // Leaving the contact poses: return to the ordinary motion without a jump of the pelvis.
+                if(blendStep!=Leaving){blendStep=Leaving;blendFrom=last;blendStart=time;}
+                float back=(float)((time-blendStart)/ContactTransitionSeconds);
+                if(back>=1){blendStep=NoBlend;return plain;}
+                return ContactDemo.Blend(blendFrom,plain,Mathf.SmoothStep(0,1,back));
+            }
+            if(ContactStep!=blendStep)
+            {
+                if(contactBody==null)contactBody=ContactDemo.Body(skeleton);
+                blendFrom=last??Generate(time,skeleton,MotionKind.TPose);blendTo=ContactDemo.Pose(ContactStep,contactBody);blendStep=ContactStep;blendStart=time;
+            }
+            return ContactDemo.Blend(blendFrom,blendTo,Mathf.SmoothStep(0,1,(float)((time-blendStart)/ContactTransitionSeconds)));
         }
         public static RawFrame Generate(double time,Skeleton skeleton,MotionKind motion)
         {

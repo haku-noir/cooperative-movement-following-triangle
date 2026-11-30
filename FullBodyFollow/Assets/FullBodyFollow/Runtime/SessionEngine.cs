@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace FullBodyFollow
 {
-    public enum SessionPhase { Setup, Aligning, RecordingBaseline, RecordingReady, Recording, TrialBaseline, Countdown, Following, Preview, Diagnostics }
+    public enum SessionPhase { Setup, Aligning, RecordingBaseline, RecordingReady, Recording, TrialBaseline, Countdown, Following, Preview, Diagnostics, Contacts }
     public sealed class SessionEngine : IDisposable
     {
         public readonly AppConfig Config;
@@ -17,6 +17,9 @@ namespace FullBodyFollow
         public Baseline AlignmentBaseline {get;private set;}
         public string AlignmentMethod {get;private set;}="unassigned";
         public bool Registered {get;private set;}
+        // The contact calibration that is open, or the last one that was closed (its estimate can still be applied). Null when there is none.
+        public ContactSession Contacts {get;private set;}
+        public string ContactsDirectory {get;private set;}="";
         public RawFrame Latest {get;private set;}
         public JointPose LatestPose {get;private set;}
         public Vector3[] Self {get;private set;}=new Vector3[5];
@@ -134,6 +137,49 @@ namespace FullBodyFollow
             writer.Invalidate("diagnostic_only",Clock.Now);Phase=SessionPhase.Diagnostics;
         }
         public void Preview(){RequireIdle();Phase=SessionPhase.Preview;}
+        /// <summary>
+        /// Opens a contact calibration (spec §2.4.2). Like diagnostics it records every raw frame and needs neither registration nor alignment:
+        /// a contact compares two points of the same body, so the pelvis position and the room transform cancel.
+        /// </summary>
+        public void BeginContacts(bool solo)
+        {
+            RequireIdle();RequireSource();Config.ValidateSettings();
+            var session=new ContactSession(Config.skeleton,Config.convention,Config.contact,solo,Clock.Now,Event);
+            string directory=Path.Combine(root,"contacts",UniqueTime());
+            CreateWriter(directory,"contacts","");writer.Invalidate("contact_calibration_only",Clock.Now);
+            Contacts=session;ContactsDirectory=directory;Phase=SessionPhase.Contacts;Event("contact_calibration_start",JsonUtility.ToJson(new ContactStart{solo=solo,settings=Config.contact}));
+        }
+        [Serializable] private sealed class ContactStart {public bool solo;public ContactSettings settings;}
+        public void CaptureContact(){RequireContacts();Contacts.RequestCapture(Clock.Now);}
+        public void SkipContact(){RequireContacts();Contacts.Skip(Clock.Now);}
+        public void BackContact(){RequireContacts();Contacts.Back(Clock.Now);}
+        public void ReopenContact(int index){RequireContacts();Contacts.Reopen(index,Clock.Now);}
+        public void UseContact(int index,bool used){RequireContacts();Contacts.SetUsed(index,used);}
+        private void RequireContacts(){if(Phase!=SessionPhase.Contacts || Contacts==null)throw new InvalidOperationException("Start the contact calibration first.");}
+        /// <summary>
+        /// Replaces the lengths in the skeleton by the estimate of the closed contact calibration. The skeleton REBOCAP holds and the room
+        /// alignment were made with the old lengths, so registration and alignment are required again.
+        /// </summary>
+        public void ApplyContacts()
+        {
+            RequireIdle();
+            if(Contacts==null || !Contacts.Closed)throw new InvalidOperationException("Stop and save the contact calibration first.");
+            if(JsonUtility.ToJson(ContactAdjustment.Measured(Config.skeleton.measurements))!=Contacts.MeasuredJson)
+                throw new InvalidOperationException("The body measurements changed after this contact calibration; run it again.");
+            var estimated=Contacts.Estimated(Path.GetFileName(ContactsDirectory));
+            var skeleton=Skeleton.FromMeasurements(estimated);skeleton.mockOnly=Config.skeleton.mockOnly;
+            Config.skeleton=skeleton;Registered=false;Aligned=false;AlignmentMethod="unassigned";AlignmentBaseline=null;
+            Event("contact_calibration_applied",JsonUtility.ToJson(estimated.contactAdjustment));
+        }
+        /// <summary>Puts the measured lengths back in place of an applied contact estimate.</summary>
+        public void RevertContacts()
+        {
+            RequireIdle();
+            if(Config.skeleton.measurements.contactAdjustment==null || !Config.skeleton.measurements.contactAdjustment.applied)throw new InvalidOperationException("No contact estimate is applied.");
+            var skeleton=Skeleton.FromMeasurements(ContactAdjustment.Measured(Config.skeleton.measurements));skeleton.mockOnly=Config.skeleton.mockOnly;
+            Config.skeleton=skeleton;Registered=false;Aligned=false;AlignmentMethod="unassigned";AlignmentBaseline=null;
+            Event("contact_calibration_reverted","{}");
+        }
         private void CreateWriter(string directory,string kind,string recordingId)
         {
             // IDs typed for an earlier session type stay in the config; keep them out of the wrong kind of session.
@@ -147,7 +193,7 @@ namespace FullBodyFollow
             // Keep that frame as pre-roll so every displayed source index resolves in this session's CSV.
             if(Latest!=null && LatestPose!=null)writer.Frame(Latest,Self);
             // Carry the setup provenance, not markers/start events from earlier recordings or trials.
-            foreach(string type in new[]{"connected","skeleton_registration","room_alignment"})
+            foreach(string type in new[]{"connected","contact_calibration_applied","skeleton_registration","room_alignment"})
             {
                 var previous=History.FindLast(e=>e.type==type);
                 if(previous!=null)writer.Event(previous.time_s,previous.type,previous.data);
@@ -221,6 +267,13 @@ namespace FullBodyFollow
                 writer?.Invalidate("invalid_pose",f.recvTime);LatestPose=null;Warning=e.Message;EventAt(f.recvTime,"invalid_pose",e.Message);return;
             }
             writer?.Frame(f,Self);
+            if(Phase==SessionPhase.Contacts)
+            {
+                // A failure here must not abort the drain loop: later frames in this batch still have to reach the log.
+                try{Contacts.Add(f,LatestPose);}
+                catch(Exception e){EventAt(f.recvTime,"contact_error",e.Message);Warning="Contact calibration: "+e.Message;}
+                return;
+            }
             if(Phase!=SessionPhase.Aligning && Phase!=SessionPhase.RecordingBaseline && Phase!=SessionPhase.TrialBaseline)return;
             if(f.recvTime<baselineStart)return;
             if(Phase==SessionPhase.Aligning && !hmdValid){Warning="HMD tracking unavailable during alignment.";return;}
@@ -304,6 +357,14 @@ namespace FullBodyFollow
                 catch(Exception error){writer.Invalidate("stop_flush_error",Clock.Now);Event("stop_flush_error",error.Message);}
                 if(Phase==SessionPhase.RecordingBaseline || Phase==SessionPhase.RecordingReady || Phase==SessionPhase.TrialBaseline || Phase==SessionPhase.Countdown)
                     writer.Invalidate("stopped_before_motion",Clock.Now);
+                if(Phase==SessionPhase.Contacts && Contacts!=null && !Contacts.Closed)
+                {
+                    // The report is the self-contained record: settings, measured lengths, the frame of every contact, and the estimate.
+                    Contacts.Close();var report=Contacts.Report();
+                    try{File.WriteAllText(Path.Combine(writer.DirectoryPath,"contacts.json"),JsonUtility.ToJson(report,true),new System.Text.UTF8Encoding(false));}
+                    catch(Exception error){writer.Invalidate("contact_report_error",Clock.Now);Event("contact_report_error",error.Message);}
+                    Event("contact_fit",report.hasFit?JsonUtility.ToJson(report.fit):"{}");
+                }
                 writer.Finish(Clock.Now);writer=null;
             }
             else if(Phase==SessionPhase.Aligning)Event("alignment_cancelled","operator");

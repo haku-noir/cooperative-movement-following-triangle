@@ -79,14 +79,24 @@ namespace FullBodyFollow
         private void Update()
         {
             if(Engine==null)return;
+            bool contacts=Engine.Phase==SessionPhase.Contacts && Engine.Contacts!=null;
+            // Editor check of the contact calibration: the synthetic body performs the pose of the open step.
+            if(Engine.Source is SyntheticSource synthetic)synthetic.ContactStep=contacts?Engine.Contacts.Index:-1;
             try{Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
             catch(Exception e){Error=e.Message;}
+            ContactSounds();
             var k=Keyboard.current;if(k==null)return;
             // Hotkeys only while the right mouse button is held, so text entry cannot trigger recording.
             if(Mouse.current==null || !Mouse.current.rightButton.isPressed)return;
             if(k.rKey.wasPressedThisFrame)Run(()=>{if(Engine.Phase==SessionPhase.RecordingReady)Engine.StartMotion();else Engine.BeginRecording();});
             if(k.spaceKey.wasPressedThisFrame)Run(Stop);
             if(k.mKey.wasPressedThisFrame)Run(()=>Engine.Mark("keyboard"));
+            if(contacts)
+            {
+                if(k.cKey.wasPressedThisFrame)Run(Engine.CaptureContact);
+                if(k.xKey.wasPressedThisFrame)Run(Engine.SkipContact);
+                if(k.zKey.wasPressedThisFrame)Run(Engine.BackContact);
+            }
             if(k.digit1Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(0,selectedOther));
             if(k.digit2Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(1,selectedOther));
             if(k.digit3Key.wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Preset(2,selectedOther));
@@ -103,6 +113,37 @@ namespace FullBodyFollow
             var edgeKeys=new[]{Key.F1,Key.F2,Key.F3,Key.F4,Key.F5,Key.F6,Key.F7,Key.F8,Key.F9,Key.F10};
             var element=k.ctrlKey.isPressed?DisplayElement.Midline:k.shiftKey.isPressed?DisplayElement.Midpoint:DisplayElement.Edge;
             for(int i=0;i<DisplayState.Count(element);i++){int index=i;if(k[edgeKeys[i]].wasPressedThisFrame)Engine.ChangeDisplay(s=>s.Set(selectedOther,element,index,!s.Side(selectedOther).Elements(element)[index]));}
+        }
+        // Sounds of the contact calibration, for the person holding the pose: a new step (solo), each half second of holding (solo),
+        // a capture, a rejected capture, and the end of the last step. The session only counts these; the sounds are made here.
+        private AudioSource speaker;
+        private AudioClip stepTone,tickTone,captureTone,rejectTone,finishTone;
+        private ContactSession heard;
+        private int heardSteps,heardTicks,heardCaptures,heardRejections,heardFinishes;
+        private static AudioClip Tone(string name,float hertz,float seconds)
+        {
+            const int rate=44100;int count=(int)(rate*seconds);var data=new float[count];
+            // A short fade at both ends avoids clicks.
+            for(int i=0;i<count;i++)data[i]=.4f*Mathf.Sin(2*Mathf.PI*hertz*i/rate)*Mathf.Min(1,Mathf.Min(i,count-1-i)/(rate*.005f));
+            var clip=AudioClip.Create(name,count,1,rate,false);clip.SetData(data,0);return clip;
+        }
+        private void ContactSounds()
+        {
+            var session=Engine.Contacts;
+            if(session==null || session.Closed){heard=null;return;}
+            if(session!=heard){heard=session;heardSteps=heardTicks=heardCaptures=heardRejections=heardFinishes=0;}
+            bool finished=session.Finishes!=heardFinishes,captured=session.Captures!=heardCaptures,rejected=session.Rejections!=heardRejections,opened=session.StepStarts!=heardSteps,held=session.Ticks!=heardTicks;
+            heardSteps=session.StepStarts;heardTicks=session.Ticks;heardCaptures=session.Captures;heardRejections=session.Rejections;heardFinishes=session.Finishes;
+            if(!finished && !captured && !rejected && !opened && !held)return;
+            // No sound device (batch mode) must not stop the calibration.
+            try
+            {
+                AudioClip clip=finished?finishTone??(finishTone=Tone("contact finished",1320,.7f)):captured?captureTone??(captureTone=Tone("contact captured",1320,.25f)):
+                    rejected?rejectTone??(rejectTone=Tone("contact rejected",220,.35f)):opened?stepTone??(stepTone=Tone("contact step",660,.12f)):tickTone??(tickTone=Tone("contact hold",880,.06f));
+                if(speaker==null){speaker=gameObject.AddComponent<AudioSource>();speaker.playOnAwake=false;speaker.spatialBlend=0;}
+                speaker.PlayOneShot(clip);
+            }
+            catch(Exception e){Debug.LogWarning("FullBodyFollow: contact sound unavailable: "+e.Message);}
         }
         private void LateUpdate()
         {

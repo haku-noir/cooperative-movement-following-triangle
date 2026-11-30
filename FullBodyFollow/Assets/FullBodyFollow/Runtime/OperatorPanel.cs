@@ -17,7 +17,8 @@ namespace FullBodyFollow
         private string[] recordings=Array.Empty<string>();
         private PresetCollection customPresets=new PresetCollection();
         private readonly System.Collections.Generic.Dictionary<string,string> edits=new System.Collections.Generic.Dictionary<string,string>();
-        private static readonly FieldInfo[] measurementFields=typeof(BodyMeasurements).GetFields().Where(f=>f.FieldType==typeof(float)).ToArray();
+        // The 22 lengths that make the skeleton. The two caliper values of the contact calibration are entered in step 5 instead.
+        private static readonly FieldInfo[] measurementFields=typeof(BodyMeasurements).GetFields().Where(f=>f.FieldType==typeof(float) && f.Name!="handThickness" && f.Name!="ankleBreadth").ToArray();
         private bool showLandmarks;
         private string landmarkPath="";
         private string clientFolder=RebocapClientFiles.DefaultFolder;
@@ -25,8 +26,9 @@ namespace FullBodyFollow
         private static readonly string[] RegistrationAxes={"-xyz","-xy-z"};
         private readonly System.Collections.Generic.Dictionary<string,bool> folds=new System.Collections.Generic.Dictionary<string,bool>();
         private GUISkin skin;
-        private GUIStyle tabOff,tabOn,pane,heading,step,fold,status;
-        private Texture2D accent;
+        private GUIStyle tabOff,tabOn,pane,heading,step,fold,status,big;
+        private Texture2D accent,shade;
+        private bool contactSolo;
         private string copied="";
         private float copiedUntil;
         private static readonly (string name,string label)[] LandmarkLabels=
@@ -67,7 +69,7 @@ namespace FullBodyFollow
             skin.label.wordWrap=true;skin.button.wordWrap=true;skin.toggle.wordWrap=true;skin.label.richText=false;
             // The chosen segment of a selector (input kind, side, convention) is shown in the accent colour.
             var chosen=new Color(.45f,.8f,1f);skin.button.onNormal.textColor=chosen;skin.button.onHover.textColor=chosen;skin.button.onActive.textColor=chosen;
-            accent=Fill(new Color(.35f,.68f,1f));
+            accent=Fill(new Color(.35f,.68f,1f));shade=Fill(new Color(0,0,0,.6f));big=null;
             pane=new GUIStyle{padding=new RectOffset(6,2,6,6)};pane.normal.background=Fill(new Color(.19f,.19f,.19f,.96f));
             // Tabs: flat, joined to the pane below, with an accent line on the selected one. Buttons keep the default look.
             tabOff=new GUIStyle(skin.label){alignment=TextAnchor.MiddleCenter,fixedHeight=30,wordWrap=false,stretchWidth=true,margin=new RectOffset(0,2,6,0),padding=new RectOffset(4,4,4,4)};
@@ -88,6 +90,7 @@ namespace FullBodyFollow
             float width=Mathf.Min(480,Screen.width*.48f);
             if(app.Mirror!=null)GUI.DrawTexture(new Rect(width+12,48,Screen.width-width-24,Screen.height-100),app.Mirror,ScaleMode.ScaleToFit,false);
             GUI.Label(new Rect(width+12,12,Screen.width-width-24,30),"HMD viewpoint / operator mirror (controls are desktop only)");
+            ContactOverlay(app.Engine,new Rect(width+12,48,Screen.width-width-24,Screen.height-100));
             var area=new Rect(8,8,width-16,Screen.height-16);
             GUILayout.BeginArea(area,skin.box);
             var e=app.Engine;var c=app.config;
@@ -148,7 +151,7 @@ namespace FullBodyFollow
         {
             // idle: nothing is being recorded or aligned. offline: also not connected (input, body and interpretation are fixed while connected).
             bool idle=!e.Busy,offline=idle && e.Source==null;
-            GUILayout.Label("Each session: work from 1 to 6",heading);
+            GUILayout.Label("Each session: work from 1 to 7",heading);
 
             GUILayout.Label("1  Settings",step);GUI.enabled=idle;
             configPath=Text("Settings JSON",configPath);
@@ -170,7 +173,7 @@ namespace FullBodyFollow
             c.input=(InputKind)GUILayout.Toolbar((int)c.input,new[]{"REBOCAP","Synthetic","File"});
 #endif
             if(c.input==InputKind.Synthetic)c.motion=(MotionKind)GUILayout.Toolbar((int)c.motion,new[]{"T pose","Sine","Stepping"});
-            if(c.input==InputKind.File)c.replayDirectory=Text("Input directory (a recordings/ or diagnostics/ folder)",c.replayDirectory);
+            if(c.input==InputKind.File)c.replayDirectory=Text("Input directory (a recordings/, diagnostics/ or contacts/ folder)",c.replayDirectory);
             GUI.enabled=idle;
             if(e.Source==null)
             {
@@ -194,7 +197,10 @@ namespace FullBodyFollow
             }
             c.client.confirmed=GUILayout.Toggle(c.client.confirmed,"I checked these values in PC mode");
 
-            GUI.enabled=true;GUILayout.Label("5  Skeleton registration: "+(e.Registered?"done":"required"),step);GUI.enabled=idle;
+            GUI.enabled=true;GUILayout.Label("5  Contact calibration (optional): "+ContactState(c,e),step);
+            ContactPanel(c,e,idle);
+
+            GUI.enabled=true;GUILayout.Label("6  Skeleton registration: "+(e.Registered?"done":"required"),step);GUI.enabled=idle;
             // The axes must be chosen explicitly (no default) until the choice is verified on hardware; the SDK's comment names "-xyz" for Unity.
             int axes=Array.IndexOf(RegistrationAxes,c.registrationAxes);
             int pickedAxes=GUILayout.Toolbar(axes,new[]{"axes  -xyz  (SDK note: Unity)","axes  -xy-z"});
@@ -202,7 +208,7 @@ namespace FullBodyFollow
             if(axes<0)GUILayout.Label("Choose the registration axes above, then register.");
             if(GUILayout.Button("Register measured skeleton + 12 foot contacts"))app.Run(app.RegisterSkeleton);
 
-            GUI.enabled=true;GUILayout.Label("6  Room alignment: "+(e.Aligned?e.AlignmentMethod:"required"),step);GUI.enabled=idle;
+            GUI.enabled=true;GUILayout.Label("7  Room alignment: "+(e.Aligned?e.AlignmentMethod:"required"),step);GUI.enabled=idle;
             if(GUILayout.Button("Align to HMD: face forward, remain still 3 s"))app.Run(()=>e.BeginAlignment(app.head.TrackingValid));
             if(Fold("manual","Manual alignment (performer without HMD)"))
             {
@@ -261,6 +267,95 @@ namespace FullBodyFollow
                 if(GUILayout.Button("Build 24 offsets from these measurements"))app.Run(()=>c.skeleton=Skeleton.FromMeasurements(c.skeleton.measurements));
             }
             GUI.enabled=true;
+        }
+        private static string Cm(float metres)=>metres<0?"—":(metres*100).ToString("F1");
+        private static string ContactState(AppConfig c,SessionEngine e)
+        {
+            if(e.Phase==SessionPhase.Contacts)return "running";
+            var applied=c.skeleton.measurements.contactAdjustment;
+            if(applied!=null && applied.applied)return "applied ("+applied.contacts+" contacts, gap "+Cm(applied.rmsBefore)+" → "+Cm(applied.rmsAfter)+" cm)";
+            return e.Contacts!=null && e.Contacts.Closed?"saved, not applied":"not done";
+        }
+        // Contact calibration (spec §2.4.2): the person brings two body points together; the lengths are estimated from the gaps.
+        private void ContactPanel(AppConfig c,SessionEngine e,bool idle)
+        {
+            var m=c.skeleton.measurements;var session=e.Contacts;
+            if(e.Phase!=SessionPhase.Contacts)
+            {
+                GUI.enabled=idle;
+                m.handThickness=Number("Hand thickness: back of the hand to the palm at the base joint of the middle finger, caliper (m)",m.handThickness);
+                m.ankleBreadth=Number("Ankle breadth: inner to outer ankle bone, caliper (m)",m.ankleBreadth);
+                contactSolo=GUILayout.Toggle(contactSolo,"Solo: capture by itself when the pose is held still (with sounds)");
+                if(GUILayout.Button("Start contact calibration"))app.Run(()=>e.BeginContacts(contactSolo));
+                if(session!=null && session.Closed)
+                {
+                    ContactTable(e,session,false);
+                    GUILayout.BeginHorizontal();
+                    if(GUILayout.Button("Apply the estimated lengths"))app.Run(()=>{e.ApplyContacts();edits.Clear();});
+                    GUI.enabled=idle && m.contactAdjustment!=null && m.contactAdjustment.applied;
+                    if(GUILayout.Button("Back to the measured lengths"))app.Run(()=>{e.RevertContacts();edits.Clear();});
+                    GUILayout.EndHorizontal();
+                    GUI.enabled=true;GUILayout.Label("Applying or reverting changes the skeleton: do steps 6 and 7 again afterwards.");
+                }
+                else if(m.contactAdjustment!=null && m.contactAdjustment.applied)
+                {
+                    if(GUILayout.Button("Back to the measured lengths"))app.Run(()=>{e.RevertContacts();edits.Clear();});
+                }
+                GUI.enabled=true;return;
+            }
+            GUI.enabled=true;
+            if(session.Finished)GUILayout.Label(session.Prompt);
+            else
+            {
+                var open=ContactSession.Steps[session.Index];
+                GUILayout.Label((session.Index+1)+" / "+ContactSession.Steps.Length+"  "+open.label,heading);
+                GUILayout.Label(session.Prompt+"   |   gap now "+Cm(session.Live.magnitude)+" cm  (x "+(session.Live.x*100).ToString("F1")+", y "+(session.Live.y*100).ToString("F1")+", z "+(session.Live.z*100).ToString("F1")+")");
+                GUILayout.BeginHorizontal();
+                GUI.backgroundColor=new Color(.55f,.8f,1f);
+                if(GUILayout.Button("Capture  (RMB + C)",GUILayout.Height(30)))app.Run(e.CaptureContact);
+                GUI.backgroundColor=Color.white;
+                if(GUILayout.Button("Skip  (RMB + X)",GUILayout.Height(30)))app.Run(e.SkipContact);
+                if(GUILayout.Button("Back  (RMB + Z)",GUILayout.Height(30)))app.Run(e.BackContact);
+                GUILayout.EndHorizontal();
+            }
+            ContactTable(e,session,true);
+            GUILayout.Label("When the table looks right, press STOP AND SAVE at the top; the estimate can then be applied here.");
+        }
+        private void ContactTable(SessionEngine e,ContactSession session,bool live)
+        {
+            GUILayout.Label("Gap between the two points, cm: measured lengths → estimated lengths (predicted without this contact)");
+            for(int i=0;i<ContactSession.Steps.Length;i++)
+            {
+                int index=i;var sample=session.Samples[i];
+                GUILayout.BeginHorizontal();
+                string state=session.Status[i]==ContactStatus.Skipped?"skipped":sample==null?(live && session.Index==i?"open":"—"):Cm(sample.before.magnitude)+" → "+Cm(sample.after.magnitude)+" ("+Cm(sample.leaveOneOut)+")";
+                GUILayout.Label((i+1)+"  "+ContactSession.Steps[i].id+":  "+state);
+                if(live)
+                {
+                    if(sample!=null){bool used=GUILayout.Toggle(sample.used,"use",GUILayout.Width(48));if(used!=sample.used)app.Run(()=>e.UseContact(index,used));}
+                    if(session.Status[i]!=ContactStatus.Pending && GUILayout.Button("redo",GUILayout.Width(52)))app.Run(()=>e.ReopenContact(index));
+                }
+                else if(sample!=null && !sample.used)GUILayout.Label("not used",GUILayout.Width(64));
+                GUILayout.EndHorizontal();
+            }
+            if(!string.IsNullOrEmpty(session.FitError)){GUI.color=Color.yellow;GUILayout.Label("Estimate failed: "+session.FitError);GUI.color=Color.white;}
+            var fit=session.Fit;if(fit==null)return;
+            GUILayout.Label("Lengths, m: measured → estimated (± standard error; share decided by the contacts)");
+            foreach(var p in fit.parameters)
+                GUILayout.Label(p.name+":  "+p.measured.ToString("F3")+" → "+p.estimated.ToString("F3")+"  (± "+(p.standardError<0?"—":p.standardError.ToString("F3"))+";  "+(p.determined*100).ToString("F0")+"%)");
+            GUILayout.Label("Gap RMS over "+fit.contacts+" contacts, cm:  "+Cm(fit.rmsBefore)+" → "+Cm(fit.rmsAfter)+"   (predicted without each contact: "+Cm(fit.rmsLeaveOneOut)+")");
+            GUI.color=Color.yellow;foreach(string warning in fit.warnings)GUILayout.Label(warning);GUI.color=Color.white;
+        }
+        // In solo mode the person stands away from the desk: the open step and its state are drawn large over the mirror.
+        private void ContactOverlay(SessionEngine e,Rect area)
+        {
+            var session=e.Contacts;
+            if(e.Phase!=SessionPhase.Contacts || session==null || !session.Solo)return;
+            if(big==null){big=new GUIStyle(skin.label){fontSize=34,fontStyle=FontStyle.Bold,alignment=TextAnchor.UpperCenter,wordWrap=true};big.normal.textColor=Color.white;}
+            string text=session.Finished?session.Prompt:(session.Index+1)+" / "+ContactSession.Steps.Length+"\n"+ContactSession.Steps[session.Index].label+"\n\n"+session.Prompt;
+            var box=new Rect(area.x,area.y,area.width,Mathf.Min(area.height,330));
+            GUI.DrawTexture(box,shade);GUI.Label(new Rect(box.x+12,box.y+10,box.width-24,box.height-20),text,big);
+            if(!session.Finished)GUI.DrawTexture(new Rect(box.x,box.yMax-8,box.width*session.HoldProgress,8),accent);
         }
         private void Record(AppConfig c,SessionEngine e)
         {

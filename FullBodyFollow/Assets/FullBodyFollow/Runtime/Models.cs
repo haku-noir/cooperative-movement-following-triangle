@@ -56,6 +56,27 @@ namespace FullBodyFollow
         public float handThickness, ankleBreadth;
         public string provenance = "Measured in metres; no inferred anthropometric ratios";
         public LandmarkMeasurements landmarks = new LandmarkMeasurements();
+        public ContactAdjustment contactAdjustment = new ContactAdjustment();
+    }
+
+    // Which lengths a contact calibration replaced, and the measured values they replaced (§2.4.2).
+    [Serializable] public sealed class ContactAdjustment
+    {
+        public bool applied;
+        public string session = "", appliedUtc = "";
+        public string[] names = Array.Empty<string>();
+        public float[] measured = Array.Empty<float>(), estimated = Array.Empty<float>();
+        public int contacts;
+        public float rmsBefore, rmsAfter;
+        /// <summary>The measurements as they were measured: every length a contact calibration replaced is put back.</summary>
+        public static BodyMeasurements Measured(BodyMeasurements m)
+        {
+            var copy = JsonCopy.Of(m); var a = m.contactAdjustment;
+            if (a != null && a.applied)
+                for (int i = 0; i < a.names.Length; i++) typeof(BodyMeasurements).GetField(a.names[i]).SetValue(copy, a.measured[i]);
+            copy.contactAdjustment = new ContactAdjustment();
+            return copy;
+        }
     }
 
     // File exported by Tools/body_measure.html. Values are metres.
@@ -148,8 +169,13 @@ namespace FullBodyFollow
                 throw new ArgumentException("Invalid collar/shoulder or heel/foot dimensions.");
             foreach (float x in new[] { m.handThickness, m.ankleBreadth })
                 if (!float.IsFinite(x) || x < 0) throw new ArgumentException("Hand thickness and ankle breadth must be positive metres, or 0 when not measured.");
-            var s = new Skeleton { measurements = m, provenance = m.provenance };
-            var o = s.offsets;
+            var s = new Skeleton { measurements = m, provenance = m.provenance, offsets = OffsetsFor(m) };
+            s.Validate(); return s;
+        }
+        /// <summary>The 24 offsets as a function of the measurements, without checking them. Every offset is linear in the measurements.</summary>
+        public static Vector3[] OffsetsFor(BodyMeasurements m)
+        {
+            var o = new Vector3[24];
             o[1] = new Vector3(-m.hipWidth / 2, -m.hipDrop, 0); o[2] = new Vector3(m.hipWidth / 2, -m.hipDrop, 0);
             o[3] = Vector3.up * m.pelvisToSpine1; o[6] = Vector3.up * m.spine1ToSpine2;
             o[9] = Vector3.up * m.spine2ToSpine3; o[12] = Vector3.up * m.spine3ToNeck; o[15] = Vector3.up * m.neckToHead;
@@ -161,7 +187,7 @@ namespace FullBodyFollow
             o[18] = Vector3.left * m.upperArm; o[19] = Vector3.right * m.upperArm;
             o[20] = Vector3.left * m.forearm; o[21] = Vector3.right * m.forearm;
             o[22] = Vector3.left * m.hand; o[23] = Vector3.right * m.hand;
-            s.Validate(); return s;
+            return o;
         }
         public static Skeleton Mock()
         {
@@ -235,6 +261,7 @@ namespace FullBodyFollow
         public ClientChecklist client = new ClientChecklist();
         public Appearance appearance = new Appearance();
         public DisplayState display = new DisplayState();
+        public ContactSettings contact = new ContactSettings();
         public PlacementMode placement;
         public Vector3 eyeOffset;
         public float discontinuityThreshold = .2f, headWarningThreshold = .05f;
@@ -249,8 +276,9 @@ namespace FullBodyFollow
         public string replayDirectory = "";
         public void ValidateSettings()
         {
-            if(convention==null || vertices==null || skeleton==null || client==null || appearance==null || display==null)
+            if(convention==null || vertices==null || skeleton==null || client==null || appearance==null || display==null || contact==null)
                 throw new ArgumentException("Incomplete configuration.");
+            contact.Validate();
             if(port<1 || port>65535 || !Enum.IsDefined(typeof(InputKind),input) || !Enum.IsDefined(typeof(PlacementMode),placement) ||
                 !Enum.IsDefined(typeof(QuaternionOrder),convention.order) || !Enum.IsDefined(typeof(RotationSpace),convention.rotationSpace))
                 throw new ArgumentException("Invalid port or enum setting.");

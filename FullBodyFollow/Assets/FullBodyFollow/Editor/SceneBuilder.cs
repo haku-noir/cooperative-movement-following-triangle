@@ -83,7 +83,7 @@ namespace FullBodyFollow.Editor
                 var r=JsonUtility.FromJson<QuickCheck.Result>(File.ReadAllText(file));SessionState.SetBool("FullBodyFollow.BatchSmoke",false);
                 EditorApplication.update-=Poll;Debug.Log("FullBodyFollow quick check: "+r.success+" "+r.message);EditorApplication.Exit(r.success?0:1);
             }
-            else if(DateTime.UtcNow-DateTime.Parse(SessionState.GetString("FullBodyFollow.SmokeStart",DateTime.UtcNow.ToString("O")))>TimeSpan.FromSeconds(100))
+            else if(DateTime.UtcNow-DateTime.Parse(SessionState.GetString("FullBodyFollow.SmokeStart",DateTime.UtcNow.ToString("O")))>TimeSpan.FromSeconds(160))
             {SessionState.SetBool("FullBodyFollow.BatchSmoke",false);Debug.LogError("Quick check timed out.");EditorApplication.Exit(1);}
         }
     }

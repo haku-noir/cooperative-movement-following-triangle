@@ -24,8 +24,9 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 ## 1分で確認
 
 `Full Body Follow > One Minute Check (record then follow)` を実行してください。
-シーン生成 → Play → 合成入力 → 3秒位置合わせ → 3秒開始姿勢 → 約5秒記録 → 保存・読込 → 3秒開始姿勢 → カウントダウン → 追従 → ログ保存を自動で行います。
+シーン生成 → Play → 合成入力 → 3秒位置合わせ → 3秒開始姿勢 → 約5秒記録 → 保存・読込 → 3秒開始姿勢 → カウントダウン → 追従 → ログ保存 → 接触キャリブレーション（1 人で行う方式、11 の姿勢）→ 推定の適用を自動で行います（全体で 1 分ほど）。
 追従中は、予備実験用のプリセット「点＋線＋中点」を両側に適用し（見分けやすいよう色も変えます）、モックの視点を回して、頂点と中点が模擬の左右の目の視錐台を出入りするようにします。
+接触キャリブレーションでは、合成入力の体がアプリの骨格と既知の量だけ違うので、保存された推定がその差を返すことを確かめます。
 成功・失敗は Console と `Logs/quick-check-result.json` に出ます。描画画像は `Logs/mock-mirror.png` です。
 実験条件の割付や追従誤差の解析は行いません。
 
@@ -137,8 +138,9 @@ HMD のレンズ越しに実際に見える範囲は描画の視錐台より狭�
 - `Full Body Follow > One Minute Check (record then follow)`：モックの統合確認。
 - PowerShell `./Tools/Validate.ps1`：SDK の確認→EditMode テスト→統合確認→Windowsビルドを順に実行。
 - Python `python ./Tools/audit_smoke_logs.py`：直近のモック確認の生ログ・描画ログ・補間・表示状態を照合。片目ごとの内外フラグを、記録した行列と位置から計算し直して照合し、「辺の両端が外・中点が内」の行数を報告。
+- Python `python ./Tools/audit_contact_logs.py [contacts/ の下の 1 フォルダ]`：接触キャリブレーションの記録から、アプリのコードを使わずにすき間と推定を計算し直し、保存された値と照合。フォルダを省くと直近のモック確認の記録を使う。`--min-sensitivity`・`--estimate`・`--exclude` で条件を変えて推定し直せる（そのときは照合せず、結果を表示する）。フォルダには書き込まない。
 - Python `python ./Tools/audit_device_logs.py <ログのフォルダ>`：**実機で取ったログ**（`diagnostics/`・`trials/`・`recordings/` の下の 1 フォルダ）の片目ごとの記録を点検。目の行列が入っているか（P1）、同じ行の HMD の姿勢と同じ時点のものか（P2。頭を速く回した区間が要る）、射影行列が左右非対称で一定か（P3）、内外フラグが行列と一致するかを判定し、描画フレームの間隔（P6）を数値で出す。`--baseline <古いログのフォルダ>` で間隔を並べて比べる。ログのフォルダには書き込まない。P4・P5 は判定しない。
 
-2026-10-28 と 2026-11-23 の検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
+検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
 
 `Library`、`Logs`、`Builds`、REBOCAP SDK と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。

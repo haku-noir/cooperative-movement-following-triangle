@@ -18,7 +18,7 @@ namespace FullBodyFollow
         {
             if(type==LogType.Error || type==LogType.Exception || type==LogType.Assert)runtimeError=condition+"\n"+stack;
         }
-        [Serializable] public sealed class Result {public bool success;public string message,recording,trial;}
+        [Serializable] public sealed class Result {public bool success;public string message,recording,trial,contacts;}
         private IEnumerator Start()
         {
 #if UNITY_EDITOR
@@ -83,9 +83,29 @@ namespace FullBodyFollow
                 while((line=reader.ReadLine())!=null){rows++;if(line.Split(',')[valid]=="1")withEyes++;}
                 if(rows==0 || withEyes!=rows)throw new InvalidOperationException("Every mock render row must carry eye matrices: "+withEyes+" of "+rows);
             }
+            string trialDirectory=e.LastSavedDirectory;
+            // Contact calibration, solo mode: the synthetic body performs every pose (ContactDemo) and differs from the application's skeleton
+            // by known amounts, so the saved estimate must return exactly those amounts. Short waits and every direction kept, for this check only.
+            var contact=app.config.contact;string usual=JsonUtility.ToJson(contact);
+            contact.soloStartSeconds=.2f;contact.soloPauseSeconds=.2f;contact.soloHoldSeconds=.5f;contact.minSensitivity=.1f;
+            app.head.transform.rotation=Quaternion.identity;
+            e.BeginContacts(true);double contactStart=Time.realtimeSinceStartupAsDouble;
+            yield return new WaitUntil(()=>e.Contacts.Finished || Time.realtimeSinceStartupAsDouble-contactStart>60);
+            if(!e.Contacts.Finished)throw new InvalidOperationException("Contact calibration did not finish: step "+(e.Contacts.Index+1)+", "+e.Contacts.Prompt);
+            app.Stop();JsonUtility.FromJsonOverwrite(usual,contact);
+            var report=JsonUtility.FromJson<ContactReport>(File.ReadAllText(Path.Combine(e.ContactsDirectory,"contacts.json")));
+            if(!report.hasFit || !report.fit.valid || report.fit.contacts!=ContactStep.All.Length)throw new InvalidOperationException("Contact report is missing a valid estimate from every step.");
+            foreach(var (name,metres) in ContactDemo.Differences)
+            {
+                var p=Array.Find(report.fit.parameters,x=>x.name==name);
+                if(p==null || Mathf.Abs(p.estimated-p.measured-metres)>.001f)throw new InvalidOperationException("Contact estimate did not return the synthetic difference of "+name+".");
+            }
+            if(report.fit.rmsBefore<.02f || report.fit.rmsAfter>.001f)throw new InvalidOperationException("Contact gaps did not close: "+report.fit.rmsBefore+" → "+report.fit.rmsAfter+" m.");
+            e.ApplyContacts();
+            if(e.Aligned || !app.config.skeleton.measurements.contactAdjustment.applied)throw new InvalidOperationException("Applying the contact estimate must record it and require a new alignment.");
             if(!string.IsNullOrEmpty(runtimeError))throw new InvalidOperationException("Runtime error during check: "+runtimeError);
             if(!string.IsNullOrEmpty(app.Error))throw new InvalidOperationException(app.Error);
-            Write(new Result{success=true,message="Synthetic record → save/load → following → raw/render/event logs passed.",recording=recording,trial=e.LastSavedDirectory});
+            Write(new Result{success=true,message="Synthetic record → save/load → following → raw/render/event logs → contact calibration passed.",recording=recording,trial=trialDirectory,contacts=e.ContactsDirectory});
         }
         private void CaptureMirror()
         {

@@ -182,7 +182,7 @@
 | `eye_source` | 行列の取得元。`xr_stereo_camera`（実機）／`mock_offset_from_camera`（モック）／`none` |
 | `camera_far_clip` | 遠方のクリップ面（`camera_near_clip` は既存） |
 | `settings.mockEyeSeparation` | モックの 2 視点の間隔（m） |
-| `app_version` | `1.1.0` 以降（この追補の列を持つログ。`1.2.0` で接触キャリブレーションの記録と設定の項目が加わった。列は同じ） |
+| `app_version` | `1.1.0` 以降（この追補の列を持つログ。`1.2.0` で接触キャリブレーションの記録と設定の項目が加わった。`1.3.0` で `render_frames.csv` の末尾に再生の 3 列が加わった（[`posture_transition_spec.md`](posture_transition_spec.md) §7.3）。この追補の列は同じ） |
 
 ### 6.2 行列の取得元
 

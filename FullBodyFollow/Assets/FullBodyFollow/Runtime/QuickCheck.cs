@@ -18,7 +18,7 @@ namespace FullBodyFollow
         {
             if(type==LogType.Error || type==LogType.Exception || type==LogType.Assert)runtimeError=condition+"\n"+stack;
         }
-        [Serializable] public sealed class Result {public bool success;public string message,recording,trial,contacts;}
+        [Serializable] public sealed class Result {public bool success;public string message,recording,trial,contacts,transitionRecording,transitionTrial;}
         private IEnumerator Start()
         {
 #if UNITY_EDITOR
@@ -84,6 +84,11 @@ namespace FullBodyFollow
                 if(rows==0 || withEyes!=rows)throw new InvalidOperationException("Every mock render row must carry eye matrices: "+withEyes+" of "+rows);
             }
             string trialDirectory=e.LastSavedDirectory;
+            // Posture transitions: sample recording → check and save → follow with holds in between → its logs (TransitionSmoke).
+            // Stepped through here, not handed to Unity as a nested coroutine, so that a failure reaches the result file.
+            app.head.transform.rotation=Quaternion.identity;
+            var transitions=TransitionSmoke.Run(app);
+            while(transitions.MoveNext())yield return transitions.Current;
             // Contact calibration, solo mode: the synthetic body performs every pose (ContactDemo) and differs from the application's skeleton
             // by known amounts, so the saved estimate must return exactly those amounts. Short waits and every direction kept, for this check only.
             var contact=app.config.contact;string usual=JsonUtility.ToJson(contact);
@@ -105,7 +110,8 @@ namespace FullBodyFollow
             if(e.Aligned || !app.config.skeleton.measurements.contactAdjustment.applied)throw new InvalidOperationException("Applying the contact estimate must record it and require a new alignment.");
             if(!string.IsNullOrEmpty(runtimeError))throw new InvalidOperationException("Runtime error during check: "+runtimeError);
             if(!string.IsNullOrEmpty(app.Error))throw new InvalidOperationException(app.Error);
-            Write(new Result{success=true,message="Synthetic record → save/load → following → raw/render/event logs → contact calibration passed.",recording=recording,trial=trialDirectory,contacts=e.ContactsDirectory});
+            Write(new Result{success=true,message="Synthetic record → save/load → following → raw/render/event logs → posture transitions → contact calibration passed.",recording=recording,trial=trialDirectory,contacts=e.ContactsDirectory,
+                transitionRecording=TransitionSmoke.RecordingDirectory,transitionTrial=TransitionSmoke.TrialDirectory});
         }
         private void CaptureMirror()
         {

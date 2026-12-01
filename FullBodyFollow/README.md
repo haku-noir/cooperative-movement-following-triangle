@@ -26,6 +26,7 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 `Full Body Follow > One Minute Check (record then follow)` を実行してください。
 シーン生成 → Play → 合成入力 → 3秒位置合わせ → 3秒開始姿勢 → 約5秒記録 → 保存・読込 → 3秒開始姿勢 → カウントダウン → 追従 → ログ保存 → 接触キャリブレーション（1 人で行う方式、11 の姿勢）→ 推定の適用を自動で行います（全体で 1 分ほど）。
 追従中は、予備実験用のプリセット「点＋線＋中点」を両側に適用し（見分けやすいよう色も変えます）、モックの視点を回して、頂点と中点が模擬の左右の目の視錐台を出入りするようにします。
+接触キャリブレーションの前に、姿勢の移行の確認も行います（見本の録画を作る → 移行を検出して保存 → 静止を挟んだ移行の再生で追従 → そのログ）。
 接触キャリブレーションでは、合成入力の体がアプリの骨格と既知の量だけ違うので、保存された推定がその差を返すことを確かめます。
 成功・失敗は Console と `Logs/quick-check-result.json` に出ます。描画画像は `Logs/mock-mirror.png` です。
 実験条件の割付や追従誤差の解析は行いません。
@@ -76,6 +77,19 @@ XR は実機シーンの起動時にアプリが初期化します。XR Manageme
 - **Check**：生の24四元数、骨盤位置、接地点、コールバックスレッド番号を確認し、診断ログを保存します。
   診断ログは、エディタの `Setup` で入力を `File` にして、そのフォルダを指定すると再生して見直せます（`recordings/`・`contacts/` のフォルダも同じ）。追従の相手に選べるのは `recordings/` の録画だけです。
 
+### 姿勢の移行の録画と再生
+
+静止した姿勢から次の姿勢へ移る動き（移行）を、静止を挟んで再生する方式です。仕様は [`../docs/posture_transition_spec.md`](../docs/posture_transition_spec.md)。
+
+1. **撮る**：`Record` で、演者が最初の姿勢を取ってから記録を始めます。姿勢ごとに全身を 1〜2 秒止め、次の姿勢へ移ります。最後の姿勢でも 1 秒以上止まってから `STOP AND SAVE`。1 本に何個の移行を入れても構いません。
+2. **確かめて保存する**：メニュー `Full Body Follow > Transitions > Check Recording` を開き、録画のフォルダを選んで `Analyze`。移行ごとに、動いた部位、部位ごとの動き出しと動き終わり、動き出しのそろい方、距離と向き、両手の離れ（頭から見た角度）、視野の外に出る区間（録画の頭の位置と向きから見た見当）が出ます。上の図は部位ごとの速さです。意図どおりなら `Save transitions.json`（録画のフォルダに 1 ファイル足すだけで、元のファイルは変えません）。
+   頂点の定義（手首か手か、など）は、追従のときの設定と同じにしてください。`Read vertex definition` で設定ファイルから読めます。違うと、追従を始めるときに拒まれます。
+3. **追従する**：`Follow` で録画を選び、`Posture transitions` に切り替えます。使う移行の範囲（何番目から何番目まで）、再生の倍率、アプリが足す静止の範囲（既定 2〜4 秒。移行ごとに無作為）、乱数の種（−1 で試行ごとに新しい種）を確かめて `Prepare following`。
+   相手は、移行の動き出しの直前で止まり、足した静止の後に動き出します。演者が止まっていた区間は録画どおりに流れます。フォロワーへの合図（音・表示）はありません。
+4. **ログ**：試行のフォルダに `transitions.csv`（移行ごとに、静止の長さ、再開・動き出し・動き終わりの時刻を、録画の時刻とセッションの時刻で）と、使った区間の写し `leader_transitions.json` が加わります。`events.csv` には予定の全体（`transition_schedule`）と、静止の開始・再開が入ります。`render_frames.csv` の末尾の 3 列（`playback_rec_time_s`、`transition_index`、`transition_phase`）で、描画フレームごとに、表示した録画の時刻と、静止中か再生中かが分かります。
+
+`Full Body Follow > Transitions > Create Sample Recording` は、4 つの移行を含む合成の録画を作ります（エディタの確認専用。合成・ファイル入力のときだけ追従の相手にできます）。
+
 操作パネルは PC に表示します。右側はHMDと同じ位置・向きから描くデスクトップ用ビューです。
 ステレオ画像そのものの転送ではなく、同じシーンの単眼再描画です。
 HMDには操作パネル・ドリフト警告を表示しません。
@@ -106,7 +120,8 @@ REBOCAP・合成（Tポーズ／正弦波／足踏み）・録画ファイル入
 
 出力先はパネルに表示される `Application.persistentDataPath`（Windows の標準設定では `%USERPROFILE%/AppData/LocalLow/DefaultCompany/FullBodyFollow`）です。
 - `recordings/<id>/`：`meta.json`、`rebocap_frames.csv`、`render_frames.csv`、`events.csv`
-- `trials/<participant>_<index>_<UTC>_<suffix>/`：同じ4ファイル
+- `trials/<participant>_<index>_<UTC>_<suffix>/`：同じ4ファイル。姿勢の移行の再生で行った試行には、`transitions.csv` と `leader_transitions.json` も入る
+- `recordings/<id>/transitions.json`：その録画の移行の区間と確認の結果（`Check Recording` で保存したときだけ）
 - `diagnostics/<UTC>_<suffix>/`：実機の初期検証用。同じ4ファイル、測定用とは区別
 - `contacts/<UTC>_<suffix>/`：接触キャリブレーション。同じ4ファイルと `contacts.json`（設定、実測の寸法、接触ごとのフレームとすき間、推定。仕様書 §6.3）。測定用とは区別
 
@@ -139,8 +154,9 @@ HMD のレンズ越しに実際に見える範囲は描画の視錐台より狭�
 - PowerShell `./Tools/Validate.ps1`：SDK の確認→EditMode テスト→統合確認→Windowsビルドを順に実行。
 - Python `python ./Tools/audit_smoke_logs.py`：直近のモック確認の生ログ・描画ログ・補間・表示状態を照合。片目ごとの内外フラグを、記録した行列と位置から計算し直して照合し、「辺の両端が外・中点が内」の行数を報告。
 - Python `python ./Tools/audit_contact_logs.py [contacts/ の下の 1 フォルダ]`：接触キャリブレーションの記録から、アプリのコードを使わずにすき間と推定を計算し直し、保存された値と照合。フォルダを省くと直近のモック確認の記録を使う。`--min-sensitivity`・`--estimate`・`--exclude` で条件を変えて推定し直せる（そのときは照合せず、結果を表示する）。フォルダには書き込まない。
+- Python `python ./Tools/audit_transition_logs.py [trials/ の下の 1 フォルダ] [--recording <録画のフォルダ>]`：姿勢の移行の再生で行った試行のログを、アプリのコードを使わずに計算し直して照合。種からの静止の長さ、移行ごとの時刻、描画ログの 3 列、静止中に相手が動いていないこと、表示した相手が録画の同じ時刻の 5 頂点と一致すること、録画からの移行の検出。フォルダを省くと直近のモック確認の試行を使う。フォルダには書き込まない。
 - Python `python ./Tools/audit_device_logs.py <ログのフォルダ>`：**実機で取ったログ**（`diagnostics/`・`trials/`・`recordings/` の下の 1 フォルダ）の片目ごとの記録を点検。目の行列が入っているか（P1）、同じ行の HMD の姿勢と同じ時点のものか（P2。頭を速く回した区間が要る）、射影行列が左右非対称で一定か（P3）、内外フラグが行列と一致するかを判定し、描画フレームの間隔（P6）を数値で出す。`--baseline <古いログのフォルダ>` で間隔を並べて比べる。ログのフォルダには書き込まない。P4・P5 は判定しない。
 
-検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
+検証結果は [`../docs/fullbody_follow_verification.md`](../docs/fullbody_follow_verification.md) と、姿勢の移行については [`../docs/posture_transition_verification.md`](../docs/posture_transition_verification.md) を参照してください。実機確認はユーザーの指示により後日実施します。
 
 `Library`、`Logs`、`Builds`、REBOCAP SDK と実験出力は Git 管理から除外します。実測体格や被験者設定をリポジトリに追加しないでください。

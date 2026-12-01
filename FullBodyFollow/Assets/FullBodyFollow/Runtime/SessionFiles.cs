@@ -12,7 +12,7 @@ namespace FullBodyFollow
     {
         public int schema_version = 1;
         public string kind, recording_id, participant_id, performer_id, started_utc, completed_utc;
-        public string app_version = "1.2.0", unity_version, sdk_version = "C# SDK v2", coordinate_space = "UnityCoordinate";
+        public string app_version = "1.3.0", unity_version, sdk_version = "C# SDK v2", coordinate_space = "UnityCoordinate";
         public string input_source, registration_axes, room_alignment_method;
         public bool performer_wears_hmd, trial_valid = true, completed;
         public List<string> invalid_reason = new List<string>();
@@ -23,6 +23,12 @@ namespace FullBodyFollow
         public RoomTransform room_transform, leader_room_transform, placement_transform;
         public Baseline room_alignment_baseline, start_baseline, leader_start_baseline;
         public double clip_start_s, clip_end_s, playback_start_session_s;
+        // Trials only: "continuous" or "transitions" (docs/posture_transition_spec.md §7.4). The transition fields describe the latter.
+        public string playback_mode = "";
+        public double playback_rate = 1;
+        public int transition_first, transition_last;
+        public long transition_seed;
+        public bool transition_seed_auto;
         public long recording_motion_start_tp_ms;
         public double mean_frame_interval_s, max_frame_interval_s, mean_frame_rate_hz;
         public long received_frames, render_frames;
@@ -47,6 +53,10 @@ namespace FullBodyFollow
         public Quaternion headReferenceRotation = Quaternion.identity;
         public bool headReferenceValid;
         public EyeViews eyes;
+        // Recording time of the partner pose that is shown (NaN while no partner is shown), and in transition mode which
+        // transition the frame belongs to and whether the playback is held or running (-1 otherwise).
+        public double playbackRecTime = double.NaN;
+        public int transitionIndex = -1, transitionPhase = -1;
     }
     /// <summary>Column layout of render_frames.csv. New columns are only ever appended.</summary>
     public static class RenderCsv
@@ -70,6 +80,8 @@ namespace FullBodyFollow
             foreach(string eye in Eyes)foreach(string side in Sides)foreach(string point in PointNames())h.Add(eye+"_in_"+side+"_"+point);
             // Orientation counterpart of head_delta: the REBOCAP head joint rotation (room coordinates) and how the HMD rotation differs from it.
             h.AddRange(new[]{"rebocap_head_qx","rebocap_head_qy","rebocap_head_qz","rebocap_head_qw","head_yaw_delta_deg","head_angle_delta_deg"});
+            // Which moment of the recording the partner pose shows, and the transition and phase it belongs to (docs/posture_transition_spec.md §7.3).
+            h.AddRange(new[]{"playback_rec_time_s","transition_index","transition_phase"});
             return h;
         }
         public static void Matrix(List<string> row,Matrix4x4 m){for(int r=0;r<4;r++)for(int c=0;c<4;c++)row.Add(Csv.Number(m[r,c]));}
@@ -168,6 +180,7 @@ namespace FullBodyFollow
             var head=f.headReferenceRotation;float none=float.NaN;bool both=f.hmdValid && f.headReferenceValid;
             foreach(float v in new[]{head.x,head.y,head.z,head.w})r.Add(Csv.Number(f.headReferenceValid?v:none));
             r.Add(Csv.Number(both?PoseMath.YawDelta(head,f.hmdRotation):none));r.Add(Csv.Number(both?PoseMath.AngleBetween(head,f.hmdRotation):none));
+            r.Add(Csv.Number(f.playbackRecTime));r.Add(f.transitionIndex.ToString(CultureInfo.InvariantCulture));r.Add(f.transitionPhase.ToString(CultureInfo.InvariantCulture));
             render.WriteLine(string.Join(",",r));Metadata.render_frames++;
             if(!double.IsNaN(lastRender)){double dt=f.time-lastRender;totalInterval+=dt;intervals++;Metadata.max_frame_interval_s=Math.Max(Metadata.max_frame_interval_s,dt);}
             lastRender=f.time;

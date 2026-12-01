@@ -100,8 +100,10 @@ namespace FullBodyFollow.Tests
             // Columns that existed before the per-eye record keep their positions.
             Assert.AreEqual("time_s",header[0]);Assert.AreEqual("other_head_x",header[10]);Assert.AreEqual("self_rfoot_z",header[39]);Assert.AreEqual("other_shown",header[47]);
             Assert.AreEqual("eyes_valid",header[48]);Assert.AreEqual("left_view_m00",header[49]);Assert.AreEqual("right_proj_m33",header[48+64]);
-            Assert.AreEqual("rebocap_head_qx",header[49+64+60]);Assert.AreEqual("head_angle_delta_deg",header[header.Count-1]);
-            Assert.AreEqual(49+64+60+6,header.Count);Assert.AreEqual(header.Count,new HashSet<string>(header).Count,"column names must be unique");
+            Assert.AreEqual("rebocap_head_qx",header[49+64+60]);Assert.AreEqual("head_angle_delta_deg",header[49+64+60+5]);
+            // The three playback columns of the transition mode come after everything that existed before them.
+            CollectionAssert.AreEqual(new[]{"playback_rec_time_s","transition_index","transition_phase"},header.GetRange(49+64+60+6,3));
+            Assert.AreEqual(49+64+60+6+3,header.Count);Assert.AreEqual(header.Count,new HashSet<string>(header).Count,"column names must be unique");
             CollectionAssert.Contains(header,"left_in_other_mid_lhand_rhand");CollectionAssert.Contains(header,"right_in_self_rfoot");CollectionAssert.Contains(header,"right_in_self_mid_lfoot_rfoot");
             Assert.AreEqual(15,RenderCsv.PointNames().Length);
         }

@@ -262,6 +262,8 @@ namespace FullBodyFollow
         public Appearance appearance = new Appearance();
         public DisplayState display = new DisplayState();
         public ContactSettings contact = new ContactSettings();
+        // Playback of posture transitions with holds in between (docs/posture_transition_spec.md §6.4).
+        public TransitionSettings transition = new TransitionSettings();
         public PlacementMode placement;
         public Vector3 eyeOffset;
         public float discontinuityThreshold = .2f, headWarningThreshold = .05f;
@@ -276,9 +278,9 @@ namespace FullBodyFollow
         public string replayDirectory = "";
         public void ValidateSettings()
         {
-            if(convention==null || vertices==null || skeleton==null || client==null || appearance==null || display==null || contact==null)
+            if(convention==null || vertices==null || skeleton==null || client==null || appearance==null || display==null || contact==null || transition==null)
                 throw new ArgumentException("Incomplete configuration.");
-            contact.Validate();
+            contact.Validate();transition.Validate();
             if(port<1 || port>65535 || !Enum.IsDefined(typeof(InputKind),input) || !Enum.IsDefined(typeof(PlacementMode),placement) ||
                 !Enum.IsDefined(typeof(QuaternionOrder),convention.order) || !Enum.IsDefined(typeof(RotationSpace),convention.rotationSpace))
                 throw new ArgumentException("Invalid port or enum setting.");

@@ -20,6 +20,13 @@ namespace FullBodyFollow
         // The contact calibration that is open, or the last one that was closed (its estimate can still be applied). Null when there is none.
         public ContactSession Contacts {get;private set;}
         public string ContactsDirectory {get;private set;}="";
+        // Transition mode (docs/posture_transition_spec.md §6): the plan of the open trial (null in continuous playback) and where its playback is.
+        public TransitionSchedule Transitions {get;private set;}
+        public TransitionSample TransitionState {get;private set;}
+        private TransitionFile transitionFile;
+        private int transitionBoundary;
+        private double transitionReached,shownRecTime=double.NaN;
+        private bool playbackStarted;
         public RawFrame Latest {get;private set;}
         public JointPose LatestPose {get;private set;}
         public Vector3[] Self {get;private set;}=new Vector3[5];
@@ -118,17 +125,67 @@ namespace FullBodyFollow
         }
         public void BeginFollowing(string directory,double start,double end)
         {
-            RequireReady(true);var loaded=Recording.Load(directory);var prepared=new Playback(loaded,Config.vertices);
+            var prepared=LoadLeader(directory,out var loaded);
+            if(!double.IsFinite(start) || !double.IsFinite(end) || start<0 || end<=start || end>prepared.Duration+.0001)throw new ArgumentException("Clip must be within the recorded motion interval.");
+            OpenTrial(loaded,prepared,start,Math.Min(end,prepared.Duration),null,null,directory);
+        }
+        /// <summary>
+        /// Following in transition mode (docs/posture_transition_spec.md §6): the partner is frozen at each saved hold point for a hold drawn
+        /// from the configured range, and the recording between two hold points is played at the configured rate. The transitions come only
+        /// from the recording's saved transitions.json; the range, rate, holds and seed come from Config.transition.
+        /// </summary>
+        public void BeginTransitionFollowing(string directory)
+        {
+            var prepared=LoadLeader(directory,out var loaded);
+            var file=TransitionFile.Load(directory);file.RequireMatches(loaded,Config.vertices);
+            bool automatic=Config.transition.seed<0;
+            var plan=TransitionSchedule.Build(file,Config.transition,automatic?TransitionSchedule.ClockSeed():Config.transition.seed,automatic);
+            if(plan.points[0]<0 || plan.points[plan.Count]>prepared.Duration+.0001)throw new InvalidDataException("Hold points lie outside the recorded motion interval; check the recording again.");
+            OpenTrial(loaded,prepared,plan.points[0],plan.points[plan.Count],plan,file,directory);
+        }
+        private Playback LoadLeader(string directory,out Recording loaded)
+        {
+            RequireReady(true);loaded=Recording.Load(directory);var prepared=new Playback(loaded,Config.vertices);
             if(!loaded.meta.completed || !loaded.meta.trial_valid)throw new InvalidOperationException("Recording is incomplete/invalid. Inspect its logs before use.");
             if(Config.input==InputKind.Rebocap && (loaded.meta.settings.skeleton.mockOnly || loaded.meta.input_source!="Rebocap"))throw new InvalidOperationException("Synthetic/file recordings are only for editor validation.");
-            if(!double.IsFinite(start) || !double.IsFinite(end) || start<0 || end<=start || end>prepared.Duration+.0001)throw new ArgumentException("Clip must be within the recorded motion interval.");
-            leader=loaded;playback=prepared;clipStart=start;clipEnd=Math.Min(end,prepared.Duration);
+            return prepared;
+        }
+        private void OpenTrial(Recording loaded,Playback prepared,double start,double end,TransitionSchedule plan,TransitionFile file,string directory)
+        {
+            leader=loaded;playback=prepared;clipStart=start;clipEnd=end;
+            Transitions=plan;transitionFile=file;transitionBoundary=0;transitionReached=0;playbackStarted=false;TransitionState=default;shownRecTime=double.NaN;
             CreateWriter(Path.Combine(root,"trials",SafeId(Config.participantId)+"_"+Config.trialIndex+"_"+UniqueTime()),"trial",leader.meta.recording_id);
             writer.Metadata.performer_id=leader.meta.performer_id;writer.Metadata.performer_wears_hmd=leader.meta.performer_wears_hmd;
             writer.Metadata.leader_skeleton=JsonCopy.Of(leader.meta.settings.skeleton);writer.Metadata.leader_convention=JsonCopy.Of(leader.meta.settings.convention);
             writer.Metadata.leader_room_transform=leader.meta.room_transform;writer.Metadata.leader_start_baseline=JsonCopy.Of(leader.meta.start_baseline);
-            writer.Metadata.clip_start_s=clipStart;writer.Metadata.clip_end_s=clipEnd;writer.SaveMetadata();
+            writer.Metadata.clip_start_s=clipStart;writer.Metadata.clip_end_s=clipEnd;
+            writer.Metadata.playback_mode=plan==null?"continuous":"transitions";writer.Metadata.playback_rate=plan==null?1:plan.rate;
+            if(plan!=null)
+            {
+                writer.Metadata.transition_first=plan.first;writer.Metadata.transition_last=plan.last;writer.Metadata.transition_seed=plan.seed;writer.Metadata.transition_seed_auto=plan.seed_auto;
+                // The trial keeps the exact file it was played from; a later check of the recording may replace the original.
+                try{File.Copy(TransitionFile.PathIn(directory),Path.Combine(writer.DirectoryPath,TransitionFile.CopyName));}
+                catch{writer.Invalidate("transition_file_copy_failed",Clock.Now);Stop();throw;}
+            }
+            writer.SaveMetadata();
             PlaybackTime=0;Other=new Vector3[5];BeginBaseline(SessionPhase.TrialBaseline);Event("trial_baseline_start","{}");
+        }
+        [Serializable] private sealed class ScheduleEvent {public double trial_start_s;public TransitionSchedule schedule;}
+        [Serializable] private sealed class HoldEvent {public int order,transition_index;public double hold_s,rec_time_s;public bool final;public double logged_at_s;}
+        [Serializable] private sealed class ResumeEvent {public int order,transition_index;public double rec_time_s,rate,logged_at_s;}
+        // Events for the boundaries the playback has passed, in order: hold before transition 0, its resume, hold before transition 1, …, the final hold.
+        // Their time is the boundary's own time (spec §6.2), which is slightly before the update that notices it.
+        private void AnnounceTransitions(double u,double now)
+        {
+            var plan=Transitions;int n=plan.Count;
+            while(transitionBoundary<=2*n)
+            {
+                int i=transitionBoundary/2;bool resume=transitionBoundary%2==1;double at=plan.starts[i]+(resume?plan.holds[i]:0);
+                if(at>u)break;
+                if(resume)EventAt(playStart+at,"transition_resume",JsonUtility.ToJson(new ResumeEvent{order=i,transition_index=plan.first+i,rec_time_s=plan.points[i],rate=plan.rate,logged_at_s=now}));
+                else EventAt(playStart+at,"transition_hold_start",JsonUtility.ToJson(new HoldEvent{order=Math.Min(i,n-1),transition_index=Math.Min(plan.first+i,plan.last),hold_s=plan.holds[i],rec_time_s=plan.points[i],final=i==n,logged_at_s=now}));
+                transitionBoundary++;
+            }
         }
         public void BeginDiagnostics()
         {
@@ -226,13 +283,21 @@ namespace FullBodyFollow
             }
             if(Phase==SessionPhase.Countdown && now>=countdownEnd)
             {
-                Phase=SessionPhase.Following;playStart=now;writer.Metadata.playback_start_session_s=now;writer.SaveMetadata();Event("trial_start","{}");
+                Phase=SessionPhase.Following;playStart=now;playbackStarted=true;writer.Metadata.playback_start_session_s=now;writer.SaveMetadata();Event("trial_start","{}");
+                if(Transitions!=null)EventAt(now,"transition_schedule",JsonUtility.ToJson(new ScheduleEvent{trial_start_s=now,schedule=Transitions}));
                 if(Source is SyntheticSource synthetic)synthetic.Static=false;
             }
-            if(Phase==SessionPhase.Following)
+            if(Phase==SessionPhase.Following && Transitions==null)
             {
-                PlaybackTime=Math.Min(now-playStart,clipEnd-clipStart);Other=playback.Sample(clipStart+PlaybackTime,placement);
+                PlaybackTime=Math.Min(now-playStart,clipEnd-clipStart);shownRecTime=clipStart+PlaybackTime;Other=playback.Sample(shownRecTime,placement);
                 finishedPlayback=now-playStart>=clipEnd-clipStart;
+            }
+            else if(Phase==SessionPhase.Following)
+            {
+                // The recording time stands still during a hold and advances at the configured rate between two hold points; nothing else is done to the recording.
+                double u=now-playStart;var state=Transitions.At(u);TransitionState=state;transitionReached=Math.Max(transitionReached,u);
+                shownRecTime=state.rec;PlaybackTime=state.rec-clipStart;Other=playback.Sample(state.rec,placement);finishedPlayback=state.finished;
+                AnnounceTransitions(u,now);
             }
             UpdateHeadDelta(hmd,hmdRotation,hmdValid);
             if(Latest!=null && now-Latest.recvTime>1)Warning="No recent REBOCAP frames (over one second).";
@@ -316,7 +381,8 @@ namespace FullBodyFollow
             return new RenderFrame {playbackTime=PlaybackTime,self=(Vector3[])Self.Clone(),other=(Vector3[])Other.Clone(),sourceIndex=Latest?.index??-1,
                 displayRevision=Config.display.revision,selfShown=SelfShown && Config.display.self.enabled,otherShown=OtherShown && Config.display.other.enabled,
                 headReferenceValid=LatestPose!=null,headReference=LatestPose==null?Vector3.zero:Room.Apply(LatestPose.positions[15]+LatestPose.rotations[15]*Config.eyeOffset),
-                headReferenceRotation=LatestPose==null?Quaternion.identity:Room.Apply(LatestPose.rotations[15])};
+                headReferenceRotation=LatestPose==null?Quaternion.identity:Room.Apply(LatestPose.rotations[15]),
+                playbackRecTime=OtherShown?shownRecTime:double.NaN,transitionIndex=OtherShown && Transitions!=null?TransitionState.index:-1,transitionPhase=OtherShown && Transitions!=null?TransitionState.phase:-1};
         }
         public void LogRender(double time,Vector3 hmd,Quaternion rotation,bool hmdValid,RenderFrame captured=null,EyeViews eyes=default)
         {
@@ -365,9 +431,20 @@ namespace FullBodyFollow
                     catch(Exception error){writer.Invalidate("contact_report_error",Clock.Now);Event("contact_report_error",error.Message);}
                     Event("contact_fit",report.hasFit?JsonUtility.ToJson(report.fit):"{}");
                 }
+                if(Transitions!=null && playbackStarted)
+                {
+                    // One row per planned transition, with whether the playback got to the hold after it (spec §7.1).
+                    try
+                    {
+                        var lines=new List<string>{TransitionCsv.Header()};lines.AddRange(TransitionCsv.Rows(Transitions,transitionFile,playStart,transitionReached));
+                        File.WriteAllLines(Path.Combine(writer.DirectoryPath,"transitions.csv"),lines,new System.Text.UTF8Encoding(false));
+                    }
+                    catch(Exception error){writer.Invalidate("transition_log_error",Clock.Now);Event("transition_log_error",error.Message);}
+                }
                 writer.Finish(Clock.Now);writer=null;
             }
             else if(Phase==SessionPhase.Aligning)Event("alignment_cancelled","operator");
+            Transitions=null;transitionFile=null;TransitionState=default;playbackStarted=false;shownRecTime=double.NaN;
             Phase=SessionPhase.Setup;finishedPlayback=false;if(Source is SyntheticSource synthetic)synthetic.Static=false;
         }
         private void Event(string type,string data)=>EventAt(Clock.Now,type,data);

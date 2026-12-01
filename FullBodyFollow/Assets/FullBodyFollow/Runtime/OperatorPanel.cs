@@ -368,26 +368,60 @@ namespace FullBodyFollow
         }
         private void Follow(AppConfig c,SessionEngine e)
         {
+            // The state of a transition trial stays at the top, where it is visible without scrolling.
+            if(e.Transitions!=null)GUILayout.Label(TransitionStatus(e),heading);
             GUI.enabled=!e.Busy;c.participantId=Text("Participant ID",c.participantId);c.trialIndex=Mathf.Max(1,(int)Number("Trial index",c.trialIndex));
             c.placement=(PlacementMode)GUILayout.Toolbar((int)c.placement,new[]{"Match starting pose","Keep room coordinates"});
             if(GUILayout.Button("Refresh recording list"))app.Run(()=>{string folder=Path.Combine(app.DataRoot,"recordings");recordings=Directory.Exists(folder)?Directory.GetDirectories(folder).OrderByDescending(p=>p).ToArray():Array.Empty<string>();});
             foreach(string path in recordings)if(GUILayout.Button(Path.GetFileName(path)))app.Run(()=>SelectRecording(path,c));
             recordingPath=Text("Recording directory",recordingPath);
             if(GUILayout.Button("Inspect selected recording / set full clip"))app.Run(()=>SelectRecording(recordingPath,c));
-            clipStart=Text("Clip start (motion seconds)",clipStart);clipEnd=Text("Clip end (motion seconds)",clipEnd);
+            // Playback: the whole clip in real time, or posture transitions with holds in between (docs/posture_transition_spec.md §6).
+            // A click on the selector takes effect after this pass, so that the controls drawn below stay the ones that were laid out.
+            var t=c.transition;bool transitionMode=t.enabled;
+            bool pickedMode=GUILayout.Toolbar(transitionMode?1:0,new[]{"Continuous playback","Posture transitions"})==1;
+            if(!transitionMode){clipStart=Text("Clip start (motion seconds)",clipStart);clipEnd=Text("Clip end (motion seconds)",clipEnd);}
+            else
+            {
+                GUILayout.Label(transitionSummary);
+                t.first=Mathf.Max(1,Whole("First transition",t.first));t.last=Mathf.Max(1,Whole("Last transition",t.last));
+                t.rate=Number("Playback rate (1 = as recorded)",t.rate);
+                t.holdMinSeconds=Number("Added hold, shortest (s)",t.holdMinSeconds);t.holdMaxSeconds=Number("Added hold, longest (s)",t.holdMaxSeconds);
+                t.firstHoldExtraSeconds=Number("Extra time added to the first hold (s)",t.firstHoldExtraSeconds);t.finalHoldSeconds=Number("Final hold (s)",t.finalHoldSeconds);
+                t.seed=Mathf.Max(-1,Whole("Seed of the holds (-1 = a new one each trial)",t.seed));
+            }
             c.countdownSeconds=Number("Countdown seconds",(float)c.countdownSeconds);
             if(GUILayout.Button("Prepare following (3 s hidden-partner baseline)"))app.Run(()=>
             {
                 if(!app.head.TrackingValid)throw new InvalidOperationException("Following requires valid HMD/camera tracking.");
-                e.BeginFollowing(recordingPath,Parse(clipStart),Parse(clipEnd));
+                if(transitionMode)e.BeginTransitionFollowing(recordingPath);else e.BeginFollowing(recordingPath,Parse(clipStart),Parse(clipEnd));
             });
-            GUI.enabled=true;GUILayout.Label("Playback: "+e.PlaybackTime.ToString("F2")+" s  (speed 1.0)");
+            if(GUI.enabled)t.enabled=pickedMode;
+            GUI.enabled=true;
+            if(e.Transitions==null)GUILayout.Label("Playback: "+e.PlaybackTime.ToString("F2")+" s  (speed 1.0)");
             if(e.Phase==SessionPhase.TrialBaseline)GUILayout.Label("Remain still; partner hidden: "+e.BaselineElapsed.ToString("F1")+" / 3 s");
             if(e.Phase==SessionPhase.Countdown)GUILayout.Label("Countdown — prepare to follow: "+e.CountdownRemaining.ToString("F1")+" s");
         }
+        private static string TransitionStatus(SessionEngine e)
+        {
+            var plan=e.Transitions;string about="rate "+plan.rate.ToString("F2")+", seed "+plan.seed;
+            if(e.Phase!=SessionPhase.Following)return "Transitions "+plan.first+" to "+plan.last+":  "+about+", trial length "+plan.total_s.ToString("F1")+" s";
+            var state=e.TransitionState;
+            string phase=state.phase==TransitionSchedule.PlayPhase?"playing":(state.phase==TransitionSchedule.FinalPhase?"final hold, ":"hold, ")+state.holdRemaining.ToString("F1")+" s left";
+            return "Transition "+state.index+"  ("+(state.order+1)+" of "+plan.Count+"):  "+phase+"\nrecording time "+state.rec.ToString("F2")+" s,  "+about;
+        }
+        private string transitionSummary="Select a recording to see its saved transitions.";
         private void SelectRecording(string path,AppConfig c)
         {
             var r=Recording.Load(path);var p=new Playback(r,c.vertices);recordingPath=path;clipStart="0";clipEnd=p.Duration.ToString("R",CultureInfo.InvariantCulture);
+            // The saved transitions of this recording, if it has been checked (Full Body Follow > Transitions > Check Recording).
+            try
+            {
+                var file=TransitionFile.Load(path);file.RequireMatches(r,c.vertices);
+                c.transition.first=1;c.transition.last=Mathf.Max(1,file.transitions.Count);edits.Clear();
+                transitionSummary="Saved transitions: "+file.transitions.Count+"  (checked "+file.created_utc+", "+file.warnings.Count+" warning(s))";
+            }
+            catch(Exception error){transitionSummary="Posture transitions cannot be played from this recording: "+error.Message;}
         }
         private void Display(AppConfig c,SessionEngine e)
         {
@@ -471,6 +505,14 @@ namespace FullBodyFollow
             if(!edits.TryGetValue(label,out string text))text=value.ToString("R",CultureInfo.InvariantCulture);
             text=Text(label,text);edits[label]=text;
             return float.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out float parsed)&&float.IsFinite(parsed)?parsed:value;
+        }
+        // Whole numbers are parsed as such: a seed must not pass through a float, which cannot hold every integer.
+        private int Whole(string label,int value)
+        {
+            if(!GUI.enabled){Text(label,value.ToString(CultureInfo.InvariantCulture));return value;}
+            if(!edits.TryGetValue(label,out string text))text=value.ToString(CultureInfo.InvariantCulture);
+            text=Text(label,text);edits[label]=text;
+            return int.TryParse(text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed)?parsed:value;
         }
         private Vector3 Vector(string label,Vector3 value)=>new Vector3(Number(label+" X",value.x),Number(label+" Y",value.y),Number(label+" Z",value.z));
         private static Color ColorSliders(string label,Color color)

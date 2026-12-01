@@ -18,7 +18,7 @@ namespace FullBodyFollow
         {
             if(type==LogType.Error || type==LogType.Exception || type==LogType.Assert)runtimeError=condition+"\n"+stack;
         }
-        [Serializable] public sealed class Result {public bool success;public string message,recording,trial,contacts,transitionRecording,transitionTrial;}
+        [Serializable] public sealed class Result {public bool success;public string message,recording,trial,contacts,transitionRecording,transitionTrial,sequenceSession,sequenceFile;}
         private IEnumerator Start()
         {
 #if UNITY_EDITOR
@@ -89,6 +89,9 @@ namespace FullBodyFollow
             app.head.transform.rotation=Quaternion.identity;
             var transitions=TransitionSmoke.Run(app);
             while(transitions.MoveNext())yield return transitions.Current;
+            // A sequence of such trials: plan → sequence file → session with every row, a rest and a repeated trial → its logs (SequenceSmoke).
+            var sequence=SequenceSmoke.Run(app,TransitionSmoke.RecordingDirectory);
+            while(sequence.MoveNext())yield return sequence.Current;
             // Contact calibration, solo mode: the synthetic body performs every pose (ContactDemo) and differs from the application's skeleton
             // by known amounts, so the saved estimate must return exactly those amounts. Short waits and every direction kept, for this check only.
             var contact=app.config.contact;string usual=JsonUtility.ToJson(contact);
@@ -110,8 +113,8 @@ namespace FullBodyFollow
             if(e.Aligned || !app.config.skeleton.measurements.contactAdjustment.applied)throw new InvalidOperationException("Applying the contact estimate must record it and require a new alignment.");
             if(!string.IsNullOrEmpty(runtimeError))throw new InvalidOperationException("Runtime error during check: "+runtimeError);
             if(!string.IsNullOrEmpty(app.Error))throw new InvalidOperationException(app.Error);
-            Write(new Result{success=true,message="Synthetic record → save/load → following → raw/render/event logs → posture transitions → contact calibration passed.",recording=recording,trial=trialDirectory,contacts=e.ContactsDirectory,
-                transitionRecording=TransitionSmoke.RecordingDirectory,transitionTrial=TransitionSmoke.TrialDirectory});
+            Write(new Result{success=true,message="Synthetic record → save/load → following → raw/render/event logs → posture transitions → trial sequence → contact calibration passed.",recording=recording,trial=trialDirectory,contacts=e.ContactsDirectory,
+                transitionRecording=TransitionSmoke.RecordingDirectory,transitionTrial=TransitionSmoke.TrialDirectory,sequenceSession=SequenceSmoke.SessionDirectory,sequenceFile=SequenceSmoke.SequencePath});
         }
         private void CaptureMirror()
         {

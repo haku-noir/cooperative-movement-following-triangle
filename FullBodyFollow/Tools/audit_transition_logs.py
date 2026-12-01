@@ -261,7 +261,7 @@ def detect(track, detection, view):
             moved = norm(delta) >= detection["minDisplacement"] and bool(indices)
             pelvis_forward = rotate(track["pelvis"][first], (0, 0, 1))
             heading = math.degrees(math.atan2(pelvis_forward[0], pelvis_forward[2]))
-            parts.append({"name": PARTS[j], "moved": moved, "distance_m": norm(delta), "displacement": rotate(yaw_rotation(-heading), delta),
+            parts.append({"name": PARTS[j], "moved": moved, "delta": delta, "distance_m": norm(delta), "displacement": rotate(yaw_rotation(-heading), delta),
                           "onset_s": t[indices[0]] if moved else -1, "end_s": t[min(indices[-1] + 1, n - 1)] if moved else -1,
                           "bursts": sum(1 for i in indices if i == first or not moving[j][i - 1]),
                           "path_m": sum(norm(subtract(v[i + 1][j], v[i][j])) for i in range(first, end)), "peak_speed_mps": max(speed[j][first:end + 1])})
@@ -274,6 +274,13 @@ def detect(track, detection, view):
         found.append({"index": len(found) + 1, "active_start_s": t[first], "active_end_s": t[end], "onset_s": min(onsets), "end_s": max(p["end_s"] for p in parts if p["moved"]),
                       "onset_spread_s": max(onsets) - min(onsets), "static_before_s": static_before, "start_s": t[first] - min(detection["leadSeconds"], static_before / 2),
                       "moved_count": len(onsets), "parts": parts})
+        # 両手がどちらも動いた移行：二つの位置の差のなす角と、長い方 ÷ 短い方（§5.2）。
+        left, right = parts[1], parts[2]
+        if left["moved"] and right["moved"]:
+            lengths = norm(left["delta"]), norm(right["delta"])
+            found[-1]["hand_direction_angle_deg"], found[-1]["hand_distance_ratio"] = angle_between(left["delta"], right["delta"]), max(lengths) / min(lengths)
+        else:
+            found[-1]["hand_direction_angle_deg"], found[-1]["hand_distance_ratio"] = -1, -1
     final_hold = min(found[-1]["active_end_s"] + detection["tailSeconds"], t[-1]) if found else t[-1]
 
     def at(time):
@@ -315,7 +322,39 @@ def detect(track, detection, view):
             elif part["outside_at_end"]:
                 spans.append((to, to))
             part["outside"] = spans
-    return found, final_hold, ignored
+
+    # 視野の見当の外にいた区間を、最初の止める点から最後の止める点まで、あいだの止める点で切らずにたどる（§5.2）。
+    excursions = []
+    if found:
+        begin = found[0]["start_s"]
+
+        def transition_at(time):
+            k = 0
+            while k + 1 < len(found) and time >= found[k + 1]["start_s"]:
+                k += 1
+            return found[k]["index"]
+
+        p_begin, r_begin = at(begin)
+        for j in range(1, 5):
+            is_out = outside(p_begin[0], r_begin, p_begin[j], view)
+            current = {"part": PARTS[j], "exit_s": -1, "entry_s": -1} if is_out else None
+            for i in range(n):
+                if t[i] <= begin or t[i] >= final_hold:
+                    continue
+                out = outside(v[i][0], track["head"][i], v[i][j], view)
+                if out == is_out:
+                    continue
+                is_out = out
+                if out:
+                    current = {"part": PARTS[j], "exit_s": t[i], "entry_s": -1, "exit_transition": transition_at(t[i]), "exit_position": v[i][j]}
+                    continue
+                current.update(entry_s=t[i], entry_transition=transition_at(t[i]), entry_position=v[i][j])
+                excursions.append(current)
+                current = None
+            if current is not None and current["exit_s"] >= 0:
+                excursions.append(current)
+        excursions.sort(key=lambda x: (x["exit_s"] if x["exit_s"] >= 0 else x["entry_s"], PARTS.index(x["part"])))
+    return found, final_hold, ignored, excursions
 
 
 # ---- 照合 ----
@@ -443,8 +482,8 @@ for row in following:
 assert worst < 1e-4, f"表示した相手の 5 点が、録画の同じ時刻の 5 頂点と {worst} m ずれている"
 
 # 5. 検出と確認の項目
-detection = exact(saved["detection"], {"speedWindowSeconds", "minMoveSeconds", "minHoldSeconds", "leadSeconds", "tailSeconds", "shortStaticSeconds"})
-found, final_hold, ignored = detect(track, detection, saved["view"])
+detection = exact(saved["detection"], {"speedWindowSeconds", "minMoveSeconds", "minHoldSeconds", "leadSeconds", "tailSeconds", "shortStaticSeconds", "longStaticSeconds"})
+found, final_hold, ignored, excursions = detect(track, detection, saved["view"])
 assert len(found) == len(saved["transitions"]), f"移行の数：計算し直すと {len(found)}、記録は {len(saved['transitions'])}"
 assert ignored == saved["ignored"], "移行にしなかった区間の数"
 close(final_hold, saved["final_hold_s"], 1e-6, "最後の止める点")
@@ -476,11 +515,44 @@ for mine, theirs in zip(found, saved["transitions"]):
             close(begin, span["from_s"], 1e-6, what + " が視野の見当の外に出る時刻")
             close(finish, span["to_s"], 1e-6, what + " が視野の見当の内に戻る時刻")
 
+# 版 1.4.0 で足した項目（両手の動きのなす角と距離の比、視野の見当の外にいた区間、静止の二つの注意）。それより前の区間のファイルには無い。
+later = "excursions" in saved
+if later:
+    for mine, theirs in zip(found, saved["transitions"]):
+        close(mine["hand_direction_angle_deg"], theirs["hand_direction_angle_deg"], 1e-2, f"移行 {theirs['index']} の、両手の動きのなす角")
+        close(mine["hand_distance_ratio"], theirs["hand_distance_ratio"], 1e-4, f"移行 {theirs['index']} の、両手の距離の比")
+    assert len(excursions) == len(saved["excursions"]), f"視野の見当の外にいた区間の数：計算し直すと {len(excursions)}、記録は {len(saved['excursions'])}"
+    for mine, theirs in zip(excursions, saved["excursions"]):
+        what = f"{theirs['part']} が視野の見当の外にいた区間"
+        assert mine["part"] == theirs["part"], what
+        for side in ("exit", "entry"):
+            close(mine[side + "_s"], theirs[side + "_s"], 1e-6, f"{what} の {side}_s")
+            if mine[side + "_s"] >= 0:
+                assert mine[side + "_transition"] == theirs[side + "_transition"], f"{what} の {side}_transition"
+                for axis, value in zip("xyz", mine[side + "_position"]):
+                    close(value, theirs[side + "_position"][axis], 1e-5, f"{what} の {side}_position の {axis}")
+        if mine["exit_s"] >= 0 and mine["entry_s"] >= 0:
+            close(mine["entry_s"] - mine["exit_s"], theirs["outside_s"], 1e-6, what + " の長さ")
+            close(norm(subtract(mine["entry_position"], mine["exit_position"])), theirs["exit_entry_distance_m"], 1e-5, what + " の、出た所と入った所の距離")
+        else:
+            assert theirs["outside_s"] == -1 and theirs["exit_entry_distance_m"] == -1, what + "：出入りの片方が無いのに、長さか距離がある"
+    expected_notes = set()
+    for record in found:
+        if record["static_before_s"] < detection["shortStaticSeconds"]:
+            expected_notes.add((record["index"], "short"))
+        elif record["index"] > 1 and record["static_before_s"] > detection["longStaticSeconds"]:
+            expected_notes.add((record["index"], "long"))
+    logged_notes = set()
+    for warning in saved["warnings"]:
+        if "the body was still for" in warning:
+            logged_notes.add((int(warning.split(":")[0].split()[1]), "short" if "still for only" in warning else "long"))
+    assert expected_notes == logged_notes, f"演者の静止の注意：計算し直すと {sorted(expected_notes)}、記録は {sorted(logged_notes)}"
+
 print(f"試行：{trial}")
 print(f"録画：{recording}")
 print(f"移行 {plan['first']}〜{plan['last']}（{n} 個）、倍率 {plan['rate']}、種 {meta['transition_seed']}、試行の長さ {plan['total']:.3f} s")
 print("静止の長さ（s）：" + ", ".join(f"{h:.3f}" for h in plan["holds"]))
 print(f"描画フレーム {len(render)} 行（相手を表示 {len(following)} 行、状態 {sorted(seen)}）、表示と録画の差の最大 {worst * 1000:.4f} mm")
 print(f"静止の開始の事象 {len(hold_events)}、再開の事象 {len(resume_events)}、transitions.csv {len(table)} 行")
-print(f"検出：移行 {len(found)} 個、移行にしなかった区間 {ignored}。保存された値と一致")
+print(f"検出：移行 {len(found)} 個、移行にしなかった区間 {ignored}。保存された値と一致" + (f"（両手の動きの角と比、視野の見当の外にいた区間 {len(excursions)} 個、静止の注意を含む）" if later else ""))
 print("照合に成功")

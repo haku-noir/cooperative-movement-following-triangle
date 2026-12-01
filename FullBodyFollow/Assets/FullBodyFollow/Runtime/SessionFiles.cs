@@ -12,7 +12,7 @@ namespace FullBodyFollow
     {
         public int schema_version = 1;
         public string kind, recording_id, participant_id, performer_id, started_utc, completed_utc;
-        public string app_version = "1.3.0", unity_version, sdk_version = "C# SDK v2", coordinate_space = "UnityCoordinate";
+        public string app_version = "1.4.0", unity_version, sdk_version = "C# SDK v2", coordinate_space = "UnityCoordinate";
         public string input_source, registration_axes, room_alignment_method;
         public bool performer_wears_hmd, trial_valid = true, completed;
         public List<string> invalid_reason = new List<string>();
@@ -29,6 +29,9 @@ namespace FullBodyFollow
         public int transition_first, transition_last;
         public long transition_seed;
         public bool transition_seed_auto;
+        // Trials run from a sequence (docs/trial_sequence_spec.md §6.3); empty and 0 for any other trial.
+        public string session_id = "", sequence_kind = "", condition = "", display_name = "";
+        public int sequence_row, sequence_block, attempt;
         public long recording_motion_start_tp_ms;
         public double mean_frame_interval_s, max_frame_interval_s, mean_frame_rate_hz;
         public long received_frames, render_frames;

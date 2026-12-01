@@ -276,7 +276,7 @@ namespace FullBodyFollow.Tests
                 Assert.IsTrue(engine.Contacts.Closed);Assert.AreEqual(SessionPhase.Setup,engine.Phase);
                 // What is on disk: a session of its own kind that cannot be mistaken for a trial, the raw frames, the events and the report.
                 var meta=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(folder,"meta.json")));
-                Assert.AreEqual("contacts",meta.kind);Assert.IsFalse(meta.trial_valid);CollectionAssert.Contains(meta.invalid_reason,"contact_calibration_only");Assert.AreEqual("1.3.0",meta.app_version);
+                Assert.AreEqual("contacts",meta.kind);Assert.IsFalse(meta.trial_valid);CollectionAssert.Contains(meta.invalid_reason,"contact_calibration_only");Assert.AreEqual("1.4.0",meta.app_version);
                 string events=File.ReadAllText(Path.Combine(folder,"events.csv"));
                 Assert.AreEqual(Count,events.Split(new[]{"\"contact_captured\""},StringSplitOptions.None).Length-1);StringAssert.Contains("contact_calibration_start",events);StringAssert.Contains("contact_fit",events);
                 var report=JsonUtility.FromJson<ContactReport>(File.ReadAllText(Path.Combine(folder,"contacts.json")));

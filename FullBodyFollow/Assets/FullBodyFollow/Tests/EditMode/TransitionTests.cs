@@ -82,7 +82,7 @@ namespace FullBodyFollow.Tests
                 Assert.AreEqual(expected.Length,t.moved_count);
                 foreach(var part in t.parts.Where(p=>!p.moved)){Assert.AreEqual(-1,part.onset_s);Assert.AreEqual(-1,part.end_s);Assert.AreEqual(-1,part.onset_delay_s);Assert.AreEqual(0,part.distance_m,1e-6);}
             }
-            Assert.AreEqual(recording.frames.Count,file.frames);Assert.AreEqual("TRANSITION-SAMPLE",file.recording_id);Assert.AreEqual("1.3.0",file.app_version);
+            Assert.AreEqual(recording.frames.Count,file.frames);Assert.AreEqual("TRANSITION-SAMPLE",file.recording_id);Assert.AreEqual("1.4.0",file.app_version);
             Assert.That(file.duration_s,Is.EqualTo(TransitionDemo.MotionSeconds).Within(.001));
         }
         private static Vector3 SampleHand(bool right,double time,Skeleton skeleton)=>PoseMath.Forward(TransitionDemo.Pose(time,skeleton),skeleton,new PoseConvention()).positions[right?23:22];
@@ -154,9 +154,9 @@ namespace FullBodyFollow.Tests
                 Assert.That(t.active_start_s,Is.LessThanOrEqualTo(t.onset_s));Assert.That(t.active_end_s,Is.GreaterThanOrEqualTo(t.end_s));
             }
             Assert.That(file.final_hold_s,Is.EqualTo(file.transitions.Last().active_end_s+detection.tailSeconds).Within(1e-6));
-            // A lead longer than half the stillness: the hold point is halfway, and a stillness under one second is reported.
+            // A lead longer than half the stillness: the hold point is halfway, and a stillness under the lower limit (here one second) is reported.
             var track=Track(3,Reach(RightRest,(.6,.5,new Vector3(.3f,0,0)),(2.0,.5,new Vector3(0,.3f,0))));
-            var tight=Analyze(track,d=>d.leadSeconds=1);
+            var tight=Analyze(track,d=>{d.leadSeconds=1;d.shortStaticSeconds=1;});
             Assert.AreEqual(2,tight.transitions.Count);
             Assert.That(tight.transitions[0].start_s,Is.EqualTo(tight.transitions[0].active_start_s/2).Within(1e-6));
             Assert.That(tight.transitions[1].start_s,Is.EqualTo((tight.transitions[0].active_end_s+tight.transitions[1].active_start_s)/2).Within(1e-6));
@@ -214,6 +214,111 @@ namespace FullBodyFollow.Tests
             // The feet are below the field of a head that looks straight ahead.
             Assert.IsTrue(file.transitions[0].parts[3].outside_at_start);Assert.AreEqual(1,file.transitions[0].parts[3].outside.Count);
         }
+        [Test] public void StillnessOutsideTheTwoLimitsIsReportedExceptBeforeTheFirstTransition()
+        {
+            var defaults=new TransitionDetection();Assert.AreEqual(.6f,defaults.shortStaticSeconds);Assert.AreEqual(1.2f,defaults.longStaticSeconds);
+            // Three moves: the first after three still seconds, then rests of 0.6 s and 2.0 s (found a little longer, because a move is found a little late and its end a little early).
+            Vector3 step=new Vector3(.2f,0,0);
+            var track=Track(9,Reach(RightRest,(3.0,.5,step),(4.1,.5,step),(6.6,.5,step)));
+            var file=Analyze(track,d=>{d.shortStaticSeconds=1;d.longStaticSeconds=1.5f;});
+            Assert.AreEqual(3,file.transitions.Count);
+            Assert.That(file.transitions[0].static_before_s,Is.GreaterThan(2.9));Assert.That(file.transitions[1].static_before_s,Is.InRange(.6,.95));Assert.That(file.transitions[2].static_before_s,Is.InRange(2.0,2.4));
+            Assert.AreEqual(2,file.warnings.Count,string.Join(" | ",file.warnings));
+            StringAssert.StartsWith("Transition 2: the body was still for only 0.",file.warnings[0]);StringAssert.EndsWith("(shorter than 1.00 s).",file.warnings[0]);
+            StringAssert.StartsWith("Transition 3: the body was still for 2.",file.warnings[1]);StringAssert.EndsWith("(longer than 1.50 s).",file.warnings[1]);
+            // The stillness before the first transition is never played (it lies before the first hold point), so it is not too long whatever its length.
+            Assert.IsFalse(file.warnings.Any(w=>w.StartsWith("Transition 1")));
+            // With the usual limits (0.6 s and 1.2 s) only the long rest is reported; with wide limits nothing is.
+            var usual=Analyze(track);Assert.AreEqual(1,usual.warnings.Count);StringAssert.Contains("(longer than 1.20 s)",usual.warnings[0]);
+            CollectionAssert.IsEmpty(Analyze(track,d=>{d.shortStaticSeconds=.5f;d.longStaticSeconds=5;}).warnings);
+            // The limits are kept with the result, and the long one may not lie below the short one.
+            Assert.AreEqual(1.5f,file.detection.longStaticSeconds);Assert.AreEqual(1f,file.detection.shortStaticSeconds);
+            Assert.Throws<ArgumentException>(()=>new TransitionDetection{shortStaticSeconds=1,longStaticSeconds=.5f}.Validate());
+            Assert.Throws<ArgumentException>(()=>new TransitionDetection{longStaticSeconds=float.NaN}.Validate());
+            Assert.DoesNotThrow(()=>new TransitionDetection{shortStaticSeconds=1,longStaticSeconds=1}.Validate());
+        }
+        [Test] public void BothHandsMovingReportTheAngleAndTheRatioOfTheirDisplacements()
+        {
+            Vector3 leftRest=new Vector3(-.3f,1.2f,.5f);
+            // The right hand 0.3 m to the right, the left hand 0.15 m up, at the same time: 90° apart, one twice as long as the other.
+            var crossed=Analyze(Track(3,Reach(RightRest,(1.0,1.0,new Vector3(.3f,0,0))),Reach(leftRest,(1.0,1.0,new Vector3(0,.15f,0))))).transitions.Single();
+            Assert.That(crossed.hand_direction_angle_deg,Is.EqualTo(90).Within(.5));Assert.That(crossed.hand_distance_ratio,Is.EqualTo(2).Within(.03));
+            // The ratio is the longer over the shorter, whichever hand it is.
+            var swapped=Analyze(Track(3,Reach(RightRest,(1.0,1.0,new Vector3(0,.15f,0))),Reach(leftRest,(1.0,1.0,new Vector3(.3f,0,0))))).transitions.Single();
+            Assert.That(swapped.hand_distance_ratio,Is.EqualTo(2).Within(.03));
+            // The same displacement for both hands: 0° and 1. Opposite displacements: 180° and 1.
+            var same=Analyze(Track(3,Reach(RightRest,(1.0,1.0,new Vector3(0,.2f,.1f))),Reach(leftRest,(1.0,1.0,new Vector3(0,.2f,.1f))))).transitions.Single();
+            Assert.That(same.hand_direction_angle_deg,Is.EqualTo(0).Within(.5));Assert.That(same.hand_distance_ratio,Is.EqualTo(1).Within(.01));
+            var opposite=Analyze(Track(3,Reach(RightRest,(1.0,1.0,new Vector3(0,.2f,0))),Reach(leftRest,(1.0,1.0,new Vector3(0,-.2f,0))))).transitions.Single();
+            Assert.That(opposite.hand_direction_angle_deg,Is.EqualTo(180).Within(.5));Assert.That(opposite.hand_distance_ratio,Is.EqualTo(1).Within(.01));
+            // Only one hand moved: neither figure exists.
+            var one=Analyze(Track(3,Reach(RightRest,(1.0,1.0,new Vector3(.3f,0,0))))).transitions.Single();
+            Assert.AreEqual(-1,one.hand_direction_angle_deg);Assert.AreEqual(-1,one.hand_distance_ratio);
+            // In the sample only transition 2 moves both hands; its figures are those of the two displacements it reports.
+            var sample=AnalyzeSample(out _);
+            for(int k=0;k<4;k++)Assert.AreEqual(k==1,sample.transitions[k].hand_direction_angle_deg>=0,"transition "+(k+1));
+            var second=sample.transitions[1];Vector3 left=second.parts[LeftHand].displacement,right=second.parts[RightHand].displacement;
+            Assert.That(second.hand_direction_angle_deg,Is.EqualTo(Vector3.Angle(left,right)).Within(1e-3));
+            Assert.That(second.hand_distance_ratio,Is.EqualTo(Mathf.Max(left.magnitude,right.magnitude)/Mathf.Min(left.magnitude,right.magnitude)).Within(1e-4));
+        }
+        [Test] public void StaysOutsideTheViewAreFollowedAcrossHoldPoints()
+        {
+            var view=new TransitionView();
+            var file=AnalyzeSample(out var recording);var track=MotionTrack.From(recording,new VertexDefinition());
+            // The sample's right hand leaves in transition 3 and comes back in transition 4: one stay, although a hold point lies in between.
+            // The feet are outside throughout; a stay with neither an exit nor an entry is not listed.
+            var stay=file.excursions.Single();
+            Assert.AreEqual("rhand",stay.part);Assert.AreEqual(3,stay.exit_transition);Assert.AreEqual(4,stay.entry_transition);
+            Assert.AreEqual(file.transitions[2].parts[RightHand].outside[0].from_s,stay.exit_s,1e-9);Assert.AreEqual(file.transitions[3].parts[RightHand].outside[0].to_s,stay.entry_s,1e-9);
+            Assert.AreEqual(stay.entry_s-stay.exit_s,stay.outside_s,1e-9);Assert.That(stay.exit_s,Is.LessThan(file.transitions[3].start_s));Assert.That(stay.entry_s,Is.GreaterThan(file.transitions[3].start_s));
+            int exit=Array.IndexOf(track.times,stay.exit_s),entry=Array.IndexOf(track.times,stay.entry_s);
+            Assert.That(exit,Is.GreaterThan(0));Assert.That(entry,Is.GreaterThan(exit));
+            // The exit is the first frame outside, the entry the first frame inside again.
+            bool Out(int i)=>TransitionAnalysis.Outside(track.vertices[i][Head],track.head[i],track.vertices[i][RightHand],view);
+            Assert.IsFalse(Out(exit-1));Assert.IsTrue(Out(exit));Assert.IsTrue(Out(entry-1));Assert.IsFalse(Out(entry));
+            Assert.Less(Vector3.Distance(track.vertices[exit][RightHand],stay.exit_position),1e-6f);Assert.Less(Vector3.Distance(track.vertices[entry][RightHand],stay.entry_position),1e-6f);
+            Assert.That(stay.exit_entry_distance_m,Is.EqualTo(Vector3.Distance(track.vertices[exit][RightHand],track.vertices[entry][RightHand])).Within(1e-6));
+            Assert.That(stay.exit_entry_distance_m,Is.GreaterThan(.05f),"The sample's hand comes back to another place than it left from.");
+            // Out and back within one transition (two moves 0.1 s apart): the hand crosses the edge of the field, 0.5 m · tan 55° beside the head's axis, twice.
+            float edge=.5f*Mathf.Tan(55*Mathf.Deg2Rad);
+            var loop=Analyze(Track(4,Reach(RightRest,(1.0,.6,new Vector3(1.2f,0,0)),(1.7,.6,new Vector3(-1.2f,.3f,0)))));
+            Assert.AreEqual(1,loop.transitions.Count);var x=loop.excursions.Single();
+            Assert.AreEqual("rhand",x.part);Assert.AreEqual(1,x.exit_transition);Assert.AreEqual(1,x.entry_transition);Assert.That(x.outside_s,Is.InRange(.2,1.0));Assert.AreEqual(x.entry_s-x.exit_s,x.outside_s,1e-9);
+            Assert.That(x.exit_position.x,Is.EqualTo(edge).Within(.08));Assert.That(x.entry_position.x,Is.EqualTo(edge).Within(.08));
+            Assert.That(x.exit_position.y,Is.EqualTo(1.2f).Within(1e-4));Assert.That(x.entry_position.y,Is.GreaterThan(1.3f),"It comes back higher than it left.");
+            Assert.That(x.exit_entry_distance_m,Is.EqualTo(Vector3.Distance(x.exit_position,x.entry_position)).Within(1e-6));Assert.That(x.exit_entry_distance_m,Is.InRange(.1,.3));
+            // A hand that is outside at the first hold point: its entry is listed, without an exit and without a distance.
+            var enters=Analyze(Track(3,Reach(new Vector3(1.5f,1.2f,.5f),(1.0,.8,new Vector3(-1.2f,0,0))))).excursions.Single();
+            Assert.AreEqual(-1,enters.exit_s);Assert.That(enters.entry_s,Is.InRange(1.0,1.8));Assert.AreEqual(1,enters.entry_transition);Assert.AreEqual(-1,enters.outside_s);Assert.AreEqual(-1,enters.exit_entry_distance_m);
+            // One that leaves and is still outside at the final hold point: its exit is listed alone.
+            var leaves=Analyze(Track(3,Reach(RightRest,(1.0,.8,new Vector3(1.2f,0,0))))).excursions.Single();
+            Assert.That(leaves.exit_s,Is.InRange(1.0,1.8));Assert.AreEqual(1,leaves.exit_transition);Assert.AreEqual(-1,leaves.entry_s);Assert.AreEqual(-1,leaves.exit_entry_distance_m);
+            // Nothing leaves or enters: nothing is listed.
+            CollectionAssert.IsEmpty(Analyze(Track(3,Reach(RightRest,(1.0,1.0,new Vector3(0,.2f,0))))).excursions);
+        }
+        [Test] public void FileSavedBeforeTheLaterFieldsStillLoads()
+        {
+            // A file written by version 1.3.0 has no second stillness limit, no figures for two moving hands and no list of stays outside the view.
+            var file=AnalyzeSample(out _);Directory.CreateDirectory(directory);file.Save(directory);string path=TransitionFile.PathIn(directory);
+            string json=File.ReadAllText(path);int from=json.IndexOf("\"excursions\"",StringComparison.Ordinal),to=json.IndexOf("\"ignored\"",StringComparison.Ordinal);
+            Assert.That(from,Is.GreaterThan(0));Assert.That(to,Is.GreaterThan(from));
+            json=json.Remove(from,to-from);
+            // A field followed by another loses its own comma; the last field of an object loses the comma before it.
+            foreach(string field in new[]{"longStaticSeconds","hand_direction_angle_deg","hand_distance_ratio"})
+            {
+                json=System.Text.RegularExpressions.Regex.Replace(json,"\\s*\""+field+"\": [-0-9.eE+]+,","");
+                json=System.Text.RegularExpressions.Regex.Replace(json,",\\s*\""+field+"\": [-0-9.eE+]+","");
+            }
+            StringAssert.DoesNotContain("excursions",json);StringAssert.DoesNotContain("longStaticSeconds",json);StringAssert.DoesNotContain("hand_distance_ratio",json);
+            File.WriteAllText(path,json);
+            var old=TransitionFile.Load(directory);
+            Assert.AreEqual(file.transitions.Count,old.transitions.Count);Assert.AreEqual(file.transitions[2].start_s,old.transitions[2].start_s,1e-12);Assert.AreEqual(file.final_hold_s,old.final_hold_s,1e-12);
+            Assert.IsNotNull(old.excursions);CollectionAssert.IsEmpty(old.excursions);
+            // The hold points, which are all the playback uses, give the same schedule.
+            var settings=new TransitionSettings{first=1,last=4};
+            double[] expected=TransitionSchedule.Build(file,settings,3,false).starts,loaded=TransitionSchedule.Build(old,settings,3,false).starts;
+            for(int i=0;i<expected.Length;i++)Assert.AreEqual(expected[i],loaded[i],1e-9);
+        }
         [Test] public void MotionTrackUsesTheSameTimesAndPositionsAsThePlayback()
         {
             var recording=TransitionDemo.Sample();var definition=new VertexDefinition{useWrists=true};
@@ -242,6 +347,7 @@ namespace FullBodyFollow.Tests
                 Assert.AreEqual(a.index,b.index);Assert.AreEqual(a.start_s,b.start_s,1e-12);Assert.AreEqual(a.onset_s,b.onset_s,1e-12);Assert.AreEqual(a.end_s,b.end_s,1e-12);
                 Assert.AreEqual(a.active_start_s,b.active_start_s,1e-12);Assert.AreEqual(a.active_end_s,b.active_end_s,1e-12);Assert.AreEqual(a.onset_spread_s,b.onset_spread_s,1e-12);Assert.AreEqual(a.moved_count,b.moved_count);
                 Assert.AreEqual(a.hand_separation_end_deg,b.hand_separation_end_deg);Assert.AreEqual(a.head_yaw_change_deg,b.head_yaw_change_deg);
+                Assert.AreEqual(a.hand_direction_angle_deg,b.hand_direction_angle_deg);Assert.AreEqual(a.hand_distance_ratio,b.hand_distance_ratio);
                 for(int j=0;j<5;j++)
                 {
                     var p=a.parts[j];var q=b.parts[j];
@@ -250,6 +356,8 @@ namespace FullBodyFollow.Tests
                     for(int s=0;s<p.outside.Count;s++){Assert.AreEqual(p.outside[s].from_s,q.outside[s].from_s,1e-12);Assert.AreEqual(p.outside[s].to_s,q.outside[s].to_s,1e-12);}
                 }
             }
+            Assert.AreEqual(1,back.excursions.Count);Assert.AreEqual(file.excursions[0].part,back.excursions[0].part);Assert.AreEqual(file.excursions[0].exit_s,back.excursions[0].exit_s,1e-12);
+            Assert.AreEqual(file.excursions[0].exit_entry_distance_m,back.excursions[0].exit_entry_distance_m);Assert.AreEqual(file.excursions[0].entry_position,back.excursions[0].entry_position);
             Assert.AreEqual(JsonUtility.ToJson(file.detection),JsonUtility.ToJson(back.detection));Assert.AreEqual(JsonUtility.ToJson(file.view),JsonUtility.ToJson(back.view));Assert.AreEqual(file.created_utc,back.created_utc);
             Assert.AreEqual("fullbodyfollow-transitions",back.format);Assert.AreEqual(1,back.version);
             Assert.AreEqual(new[]{"transitions.json"},Directory.GetFiles(directory).Select(Path.GetFileName).ToArray(),"Saving adds one file and leaves no temporary file.");
@@ -441,7 +549,7 @@ namespace FullBodyFollow.Tests
 
             var meta=JsonUtility.FromJson<SessionMetadata>(File.ReadAllText(Path.Combine(folder,"meta.json")));
             Assert.AreEqual("transitions",meta.playback_mode);Assert.AreEqual(1,meta.transition_first);Assert.AreEqual(2,meta.transition_last);Assert.AreEqual(7,meta.transition_seed);Assert.IsFalse(meta.transition_seed_auto);
-            Assert.AreEqual(2,meta.playback_rate);Assert.AreEqual("1.3.0",meta.app_version);Assert.IsTrue(meta.completed);Assert.IsTrue(meta.trial_valid);
+            Assert.AreEqual(2,meta.playback_rate);Assert.AreEqual("1.4.0",meta.app_version);Assert.IsTrue(meta.completed);Assert.IsTrue(meta.trial_valid);
             Assert.AreEqual(file.transitions[0].start_s,meta.clip_start_s,1e-12);Assert.AreEqual(file.transitions[2].start_s,meta.clip_end_s,1e-12);Assert.AreEqual(start,meta.playback_start_session_s,1e-12);
             Assert.IsTrue(meta.settings.transition.enabled);Assert.AreEqual(7,meta.settings.transition.seed);
             Assert.AreEqual(File.ReadAllText(TransitionFile.PathIn(recording)),File.ReadAllText(Path.Combine(folder,TransitionFile.CopyName)),"The trial keeps the file it was played from.");

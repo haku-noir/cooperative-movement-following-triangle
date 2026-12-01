@@ -19,6 +19,10 @@ namespace FullBodyFollow
         public string DataRoot {get;private set;}
         public string Error {get;private set;}="";
         public RenderTexture Mirror {get;private set;}
+        // The sequence session that is open, or the last one that was closed (docs/trial_sequence_spec.md §5). Null before the first.
+        public SequenceRunner Sequence {get;private set;}
+        public bool SequenceOpen=>Sequence!=null && Sequence.Open;
+        public double Now=>clock.Now;
         private SessionClock clock;
         private Material floorMaterial;
         private int lastLoggedFrame=-1;
@@ -84,10 +88,17 @@ namespace FullBodyFollow
             if(Engine.Source is SyntheticSource synthetic)synthetic.ContactStep=contacts?Engine.Contacts.Index:-1;
             try{Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
             catch(Exception e){Error=e.Message;}
+            // After the engine, so that a trial that ended in this frame is noticed in the same frame.
+            if(SequenceOpen)
+            {
+                try{Sequence.Tick(clock.Now,head.TrackingValid);}
+                catch(Exception e){Error=e.Message;}
+            }
             ContactSounds();
             var k=Keyboard.current;if(k==null)return;
             // Hotkeys only while the right mouse button is held, so text entry cannot trigger recording.
             if(Mouse.current==null || !Mouse.current.rightButton.isPressed)return;
+            if(SequenceOpen && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame))Run(()=>Sequence.Advance(clock.Now,head.TrackingValid));
             if(k.rKey.wasPressedThisFrame)Run(()=>{if(Engine.Phase==SessionPhase.RecordingReady)Engine.StartMotion();else Engine.BeginRecording();});
             if(k.spaceKey.wasPressedThisFrame)Run(Stop);
             if(k.mKey.wasPressedThisFrame)Run(()=>Engine.Mark("keyboard"));
@@ -170,6 +181,16 @@ namespace FullBodyFollow
             try{Engine.Tick(clock.Now,head.transform.position,head.transform.rotation,head.TrackingValid);}
             finally{Engine.Stop();}
         }
+        public void OpenSequence(string path)
+        {
+            if(SequenceOpen)throw new InvalidOperationException("Close the open sequence session first.");
+            Sequence=new SequenceRunner(Engine,DataRoot,path,clock.Now);
+        }
+        public void CloseSequence()
+        {
+            if(!SequenceOpen)throw new InvalidOperationException("No sequence session is open.");
+            Sequence.Close(clock.Now);
+        }
         public void ApplyAppearance()
         {
             var a=config.appearance;
@@ -184,6 +205,7 @@ namespace FullBodyFollow
         public void LoadConfig(string path)
         {
             if(Engine.Busy)throw new InvalidOperationException("Stop before loading configuration.");
+            if(SequenceOpen)throw new InvalidOperationException("Close the sequence session before loading configuration.");
             var loaded=JsonUtility.FromJson<AppConfig>(File.ReadAllText(path));loaded.ValidateSettings();loaded.skeleton.Validate();
 #if !UNITY_EDITOR
             if(loaded.input!=InputKind.Rebocap || loaded.skeleton.mockOnly)throw new InvalidOperationException("A built player requires measured real-device settings.");
@@ -192,9 +214,15 @@ namespace FullBodyFollow
         }
         private void OnDestroy()
         {
-            Application.onBeforeRender-=BeforeRender;Engine?.Dispose();
+            Application.onBeforeRender-=BeforeRender;Engine?.Dispose();EndSequenceLog();
             if(Mirror!=null){Mirror.Release();Destroy(Mirror);}if(floorMaterial!=null)Destroy(floorMaterial);
         }
-        private void OnApplicationQuit(){Engine?.Dispose();}
+        private void OnApplicationQuit(){Engine?.Dispose();EndSequenceLog();}
+        // The application is going away with a session still open: its log is ended as it stands (not marked as closed by the operator).
+        private void EndSequenceLog()
+        {
+            if(!SequenceOpen)return;
+            try{Sequence.Abandon(clock.Now);}catch(Exception e){Debug.LogWarning("FullBodyFollow: sequence session log: "+e.Message);}
+        }
     }
 }

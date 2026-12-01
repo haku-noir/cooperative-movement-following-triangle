@@ -32,13 +32,15 @@ namespace FullBodyFollow
     [Serializable] public sealed class TransitionDetection
     {
         public float speedThreshold=.05f,speedWindowSeconds=.1f,minMoveSeconds=.1f,minHoldSeconds=.5f,minDisplacement=.03f;
-        public float leadSeconds=.2f,tailSeconds=.5f,shortStaticSeconds=1;
+        // Stillness before a transition shorter than the first or longer than the second gets a warning (spec §4.4).
+        public float leadSeconds=.2f,tailSeconds=.5f,shortStaticSeconds=.6f,longStaticSeconds=1.2f;
         public void Validate()
         {
             foreach(float v in new[]{speedThreshold,speedWindowSeconds,minMoveSeconds,minHoldSeconds,minDisplacement})
                 if(!float.IsFinite(v) || v<=0)throw new ArgumentException("Detection thresholds must be positive finite values.");
-            foreach(float v in new[]{leadSeconds,tailSeconds,shortStaticSeconds})
-                if(!float.IsFinite(v) || v<0)throw new ArgumentException("Lead, tail and short-static times must be finite and not negative.");
+            foreach(float v in new[]{leadSeconds,tailSeconds,shortStaticSeconds,longStaticSeconds})
+                if(!float.IsFinite(v) || v<0)throw new ArgumentException("Lead, tail and the two stillness limits must be finite and not negative.");
+            if(longStaticSeconds<shortStaticSeconds)throw new ArgumentException("The limit for a long stillness must not be below the limit for a short one.");
         }
     }
     /// <summary>Half angles of the rectangular field used for the out-of-view estimate (spec §5.2).</summary>
@@ -71,7 +73,21 @@ namespace FullBodyFollow
         public double start_s,active_start_s,active_end_s,onset_s,end_s,duration_s,static_before_s,onset_spread_s;
         public int moved_count;
         public float hand_separation_start_deg,hand_separation_end_deg,head_yaw_change_deg,head_pitch_change_deg;
+        // When both hands moved: the angle between their two displacements and the longer distance over the shorter one. -1 otherwise.
+        public float hand_direction_angle_deg=-1,hand_distance_ratio=-1;
         public TransitionPart[] parts=Array.Empty<TransitionPart>();
+    }
+    /// <summary>
+    /// One stay of a part outside the estimated field of view, followed across hold points (spec §5.2): where and when it left and came back.
+    /// A time of -1 means that the part was already outside at the first hold point, or still outside at the final one.
+    /// </summary>
+    [Serializable] public sealed class TransitionExcursion
+    {
+        public string part="";
+        public double exit_s=-1,entry_s=-1,outside_s=-1;
+        public int exit_transition,entry_transition;
+        public Vector3 exit_position,entry_position;
+        public float exit_entry_distance_m=-1;
     }
     /// <summary>The saved result of checking one recording (spec §5.3). Following in transition mode uses exactly this file.</summary>
     [Serializable] public sealed class TransitionFile
@@ -87,6 +103,7 @@ namespace FullBodyFollow
         public TransitionView view=new TransitionView();
         public double duration_s,final_hold_s;
         public List<TransitionRecord> transitions=new List<TransitionRecord>();
+        public List<TransitionExcursion> excursions=new List<TransitionExcursion>();
         public int ignored;
         public List<string> warnings=new List<string>();
         public static string PathIn(string recordingDirectory)=>Path.Combine(recordingDirectory,FileName);
@@ -223,7 +240,8 @@ namespace FullBodyFollow
             double[] times=track.times;int n=times.Length;
             var file=new TransitionFile{detection=JsonCopy.Of(detection),view=JsonCopy.Of(view),duration_s=times[n-1]};
             var speed=new float[Parts][];var moving=new bool[Parts][];
-            double window=Exact(detection.speedWindowSeconds),minMove=Exact(detection.minMoveSeconds),minHold=Exact(detection.minHoldSeconds),lead=Exact(detection.leadSeconds),tail=Exact(detection.tailSeconds),shortStatic=Exact(detection.shortStaticSeconds);
+            double window=Exact(detection.speedWindowSeconds),minMove=Exact(detection.minMoveSeconds),minHold=Exact(detection.minHoldSeconds),lead=Exact(detection.leadSeconds),tail=Exact(detection.tailSeconds);
+            double shortStatic=Exact(detection.shortStaticSeconds),longStatic=Exact(detection.longStaticSeconds);
             for(int j=0;j<Parts;j++){speed[j]=Speeds(times,track.vertices,j,window);moving[j]=Moving(times,speed[j],detection.speedThreshold,minMove);}
             // Runs of frames in which any part is moving, joined across pauses shorter than minHoldSeconds (spec §4.3).
             var runs=new List<int[]>();
@@ -240,10 +258,10 @@ namespace FullBodyFollow
             foreach(var run in runs)
             {
                 int first=run[0],last=run[1],end=Math.Min(last+1,n-1);
-                var parts=new TransitionPart[Parts];int moved=0;
+                var parts=new TransitionPart[Parts];int moved=0;var deltas=new Vector3[Parts];
                 for(int j=0;j<Parts;j++)
                 {
-                    Vector3 delta=track.vertices[end][j]-track.vertices[first][j];
+                    Vector3 delta=deltas[j]=track.vertices[end][j]-track.vertices[first][j];
                     var part=parts[j]=new TransitionPart{name=RenderCsv.Vertices[j],distance_m=delta.magnitude,moved=delta.magnitude>=detection.minDisplacement};
                     part.displacement=Quaternion.AngleAxis(-Yaw(track.pelvis[first]),Vector3.up)*delta;
                     for(int i=first;i<end;i++)part.path_m+=Vector3.Distance(track.vertices[i+1][j],track.vertices[i][j]);
@@ -269,12 +287,20 @@ namespace FullBodyFollow
                 }
                 foreach(var part in parts)if(part.moved)part.onset_delay_s=part.onset_s-record.onset_s;
                 record.duration_s=record.end_s-record.onset_s;record.onset_spread_s=latestOnset-record.onset_s;
+                if(parts[LeftHand].moved && parts[RightHand].moved)
+                {
+                    float left=deltas[LeftHand].magnitude,right=deltas[RightHand].magnitude;
+                    record.hand_direction_angle_deg=Vector3.Angle(deltas[LeftHand],deltas[RightHand]);record.hand_distance_ratio=Mathf.Max(left,right)/Mathf.Min(left,right);
+                }
                 // Where the playback is frozen before this transition (spec §4.4).
                 double previousEnd=file.transitions.Count==0?0:file.transitions[file.transitions.Count-1].active_end_s;
                 record.static_before_s=record.active_start_s-previousEnd;
                 record.start_s=record.active_start_s-Math.Min(lead,record.static_before_s/2);
                 if(record.static_before_s<shortStatic)
                     file.warnings.Add("Transition "+record.index+": the body was still for only "+Seconds(record.static_before_s)+" s before it (shorter than "+Seconds(shortStatic)+" s).");
+                // The stillness before the first transition is not part of any playback (it lies before the first hold point), so it has no upper limit.
+                else if(record.index>1 && record.static_before_s>longStatic)
+                    file.warnings.Add("Transition "+record.index+": the body was still for "+Seconds(record.static_before_s)+" s before it (longer than "+Seconds(longStatic)+" s).");
                 for(int j=0;j<Parts;j++)if(parts[j].moved && parts[j].bursts>1)
                     file.warnings.Add("Transition "+record.index+": "+parts[j].name+" moved in "+parts[j].bursts+" separate bursts.");
                 if(last==n-1)file.warnings.Add("Transition "+record.index+": the recording ends while the body is still moving.");
@@ -311,6 +337,34 @@ namespace FullBodyFollow
                     else if(part.outside_at_end)part.outside.Add(new TransitionSpan{from_s=to,to_s=to});
                 }
             }
+            // Stays outside the estimated field of view, followed from the first hold point to the final one without stopping at the hold points
+            // in between: a hand may leave in one transition and come back in the next. A stay with neither an exit nor an entry (the feet) is not listed.
+            double begin=file.transitions[0].start_s,finish=file.final_hold_s;
+            int TransitionAt(double time){int k=0;while(k+1<file.transitions.Count && time>=file.transitions[k+1].start_s)k++;return file.transitions[k].index;}
+            for(int j=0;j<Parts;j++)
+            {
+                if(j==HeadPart)continue;
+                bool outside=Outside(track.Position(HeadPart,begin),track.Head(begin),track.Position(j,begin),view);
+                TransitionExcursion open=outside?new TransitionExcursion{part=RenderCsv.Vertices[j]}:null;
+                for(int i=0;i<n;i++)
+                {
+                    if(times[i]<=begin || times[i]>=finish)continue;
+                    bool now=Outside(track.vertices[i][HeadPart],track.head[i],track.vertices[i][j],view);
+                    if(now==outside)continue;
+                    outside=now;
+                    if(now){open=new TransitionExcursion{part=RenderCsv.Vertices[j],exit_s=times[i],exit_transition=TransitionAt(times[i]),exit_position=track.vertices[i][j]};continue;}
+                    open.entry_s=times[i];open.entry_transition=TransitionAt(times[i]);open.entry_position=track.vertices[i][j];
+                    if(open.exit_s>=0){open.outside_s=open.entry_s-open.exit_s;open.exit_entry_distance_m=Vector3.Distance(open.exit_position,open.entry_position);}
+                    file.excursions.Add(open);open=null;
+                }
+                if(open!=null && open.exit_s>=0)file.excursions.Add(open);
+            }
+            file.excursions.Sort((a,b)=>
+            {
+                // In the order of their first event; parts in vertex order when the times are equal.
+                int byTime=(a.exit_s>=0?a.exit_s:a.entry_s).CompareTo(b.exit_s>=0?b.exit_s:b.entry_s);
+                return byTime!=0?byTime:Array.IndexOf(RenderCsv.Vertices,a.part).CompareTo(Array.IndexOf(RenderCsv.Vertices,b.part));
+            });
             return file;
         }
     }

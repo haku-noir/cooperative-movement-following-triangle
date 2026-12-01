@@ -13,22 +13,23 @@ namespace FullBodyFollow
     public static class TransitionDemo
     {
         public const int FramesPerSecond=60,BaselineFrames=180;
-        public const double MotionSeconds=14;
+        public const double MotionSeconds=12;
         // Arm direction as two angles in degrees: yaw swings the arm from sideways (0) to forward (90), negative is behind the body;
         // roll lowers it (positive) or raises it (negative) from horizontal. Both arms start here.
         public const float StartYaw=60,StartRoll=10;
         public sealed class ArmMove { public int transition; public bool right; public double start,duration; public float yaw,roll; }
+        // The body rests 0.8 s between two moves, so that the stillness the check finds (about one second) lies inside the limits it warns about.
         public static readonly ArmMove[] Moves=
         {
             // 1: the right hand rises in front of the body.
             new ArmMove{transition=1,right=true,start=2.0,duration=1.5,yaw=60,roll=-30},
             // 2: both hands move in different directions; the left hand starts 0.1 s later.
-            new ArmMove{transition=2,right=true,start=5.0,duration=1.2,yaw=75,roll=0},
-            new ArmMove{transition=2,right=false,start=5.1,duration=1.2,yaw=80,roll=-20},
+            new ArmMove{transition=2,right=true,start=4.3,duration=1.2,yaw=75,roll=0},
+            new ArmMove{transition=2,right=false,start=4.4,duration=1.2,yaw=80,roll=-20},
             // 3: the right hand goes round to behind the body.
-            new ArmMove{transition=3,right=true,start=7.8,duration=1.5,yaw=-40,roll=20},
+            new ArmMove{transition=3,right=true,start=6.4,duration=1.5,yaw=-40,roll=20},
             // 4: the right hand comes back to another place in front.
-            new ArmMove{transition=4,right=true,start=10.8,duration=1.5,yaw=65,roll=-15},
+            new ArmMove{transition=4,right=true,start=8.7,duration=1.5,yaw=65,roll=-15},
         };
         public const int TransitionCount=4;
         private static float MinimumJerk(float s)=>s<=0?0:s>=1?1:s*s*s*(10+s*(-15+6*s));

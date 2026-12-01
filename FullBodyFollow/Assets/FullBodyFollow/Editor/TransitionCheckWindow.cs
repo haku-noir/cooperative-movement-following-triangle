@@ -107,6 +107,7 @@ namespace FullBodyFollow.Editor
                 detection.leadSeconds=EditorGUILayout.FloatField("Hold point before the activity (s)",detection.leadSeconds);
                 detection.tailSeconds=EditorGUILayout.FloatField("Final hold point after the activity (s)",detection.tailSeconds);
                 detection.shortStaticSeconds=EditorGUILayout.FloatField("Warn when still for less than (s)",detection.shortStaticSeconds);
+                detection.longStaticSeconds=EditorGUILayout.FloatField("Warn when still for more than (s)",detection.longStaticSeconds);
                 EditorGUILayout.LabelField("Field-of-view estimate (seen from the recorded head)",EditorStyles.miniBoldLabel);
                 view.viewHalfHorizontalDeg=EditorGUILayout.FloatField("Half angle, horizontal (°)",view.viewHalfHorizontalDeg);
                 view.viewHalfVerticalDeg=EditorGUILayout.FloatField("Half angle, vertical (°)",view.viewHalfVerticalDeg);
@@ -139,6 +140,8 @@ namespace FullBodyFollow.Editor
                 EditorGUILayout.LabelField("Transition "+t.index+":  "+string.Join(" + ",t.parts.Where(p=>p.moved).Select(p=>p.name))+"   |   onset "+F(t.onset_s)+" s, end "+F(t.end_s)+" s  ("+F(t.duration_s)+" s)",EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("Hold point before "+F(t.start_s)+" s, after "+F(next)+" s   |   still before it for "+F(t.static_before_s)+" s   |   onsets within "+F(t.onset_spread_s,"F3")+" s");
                 EditorGUILayout.LabelField("Hands seen from the head: "+F(t.hand_separation_start_deg,"F0")+"° apart before, "+F(t.hand_separation_end_deg,"F0")+"° after   |   head turned "+F(t.head_yaw_change_deg,"+0;-0")+"° sideways, "+F(t.head_pitch_change_deg,"+0;-0")+"° up");
+                if(t.hand_direction_angle_deg>=0)
+                    EditorGUILayout.LabelField("Both hands moved: "+F(t.hand_direction_angle_deg,"F0")+"° between their two displacements, the longer one "+F(t.hand_distance_ratio)+" times the shorter");
                 foreach(var p in t.parts)
                 {
                     string viewText=p.name=="head"?"":"   |   view: "+(p.outside_at_start?"OUT":"in")+" → "+(p.outside_at_end?"OUT":"in")+(p.outside.Count==0?"":",  out "+string.Join(", ",p.outside.Select(s=>F(s.from_s)+"–"+F(s.to_s)+" s")));
@@ -146,6 +149,16 @@ namespace FullBodyFollow.Editor
                         EditorGUILayout.LabelField("    "+p.name+":  onset "+F(p.onset_s)+" s (+"+F(p.onset_delay_s,"F3")+"),  end "+F(p.end_s)+" s,  "+F(p.distance_m)+" m  (right "+F(p.displacement.x,"+0.00;-0.00")+", up "+F(p.displacement.y,"+0.00;-0.00")+", forward "+F(p.displacement.z,"+0.00;-0.00")+"),  path "+F(p.path_m)+" m,  peak "+F(p.peak_speed_mps)+" m/s,  ends "+F(p.eccentricity_end_deg,"F0")+"° off straight ahead"+viewText,EditorStyles.wordWrappedLabel);
                     else EditorGUILayout.LabelField("    "+p.name+":  not moved ("+F(p.distance_m,"F3")+" m)"+viewText,EditorStyles.wordWrappedMiniLabel);
                 }
+            }
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Stays outside the estimated field of view (followed across hold points; recording time, without the holds added in playback)",EditorStyles.boldLabel);
+            if(result.excursions.Count==0)EditorGUILayout.LabelField("    none");
+            foreach(var x in result.excursions)
+            {
+                string exit=x.exit_s<0?"outside from the first hold point":"left at "+F(x.exit_s)+" s (transition "+x.exit_transition+")";
+                string entry=x.entry_s<0?"still outside at the final hold point":"came back at "+F(x.entry_s)+" s (transition "+x.entry_transition+")";
+                string both=x.exit_entry_distance_m<0?"":",  outside for "+F(x.outside_s)+" s,  came back "+F(x.exit_entry_distance_m)+" m from where it left";
+                EditorGUILayout.LabelField("    "+x.part+":  "+exit+",  "+entry+both,EditorStyles.wordWrappedLabel);
             }
             EditorGUILayout.Space();
             string existing=TransitionFile.PathIn(analyzedPath);

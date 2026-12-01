@@ -370,16 +370,106 @@ namespace FullBodyFollow
         {
             // The state of a transition trial stays at the top, where it is visible without scrolling.
             if(e.Transitions!=null)GUILayout.Label(TransitionStatus(e),heading);
+            // Playback: the whole clip in real time, posture transitions with holds in between (docs/posture_transition_spec.md §6),
+            // or a sequence of such trials read from a file (docs/trial_sequence_spec.md §5).
+            // A click on the selector takes effect after this pass, so that the controls drawn below stay the ones that were laid out.
+            var t=c.transition;bool sessionOpen=app.SequenceOpen;int mode=sessionOpen || sequenceMode?2:t.enabled?1:0;
+            GUI.enabled=!e.Busy && !sessionOpen;
+            int pickedMode=GUILayout.Toolbar(mode,new[]{"Continuous playback","Posture transitions","Sequence"});
+            bool mayPick=GUI.enabled;
+            if(mode==2)SequencePanel(c,e);else ManualFollow(c,e,mode==1);
+            GUI.enabled=true;
+            if(mayPick && pickedMode!=mode){sequenceMode=pickedMode==2;if(pickedMode!=2)t.enabled=pickedMode==1;}
+            if(e.Phase==SessionPhase.TrialBaseline)GUILayout.Label("Remain still; partner hidden: "+e.BaselineElapsed.ToString("F1")+" / 3 s");
+            if(e.Phase==SessionPhase.Countdown)GUILayout.Label("Countdown — prepare to follow: "+e.CountdownRemaining.ToString("F1")+" s");
+        }
+        private bool sequenceMode;
+        private string sequencePath="";
+        private int jumpRow=1;
+        private static string SequenceStatus(SequenceRunner run)
+        {
+            switch(run.State)
+            {
+                case SequenceState.Running:return "Trial running";
+                case SequenceState.AutoWait:return "Next trial starts by itself in "+run.AutoRemaining.ToString("F1")+" s";
+                case SequenceState.Rest:return "Rest";
+                case SequenceState.Finished:return "End of the sequence";
+                default:return "Waiting for the operator";
+            }
+        }
+        // A sequence session (docs/trial_sequence_spec.md §5.4). Nothing here is shown to the participant.
+        private void SequencePanel(AppConfig c,SessionEngine e)
+        {
+            var run=app.Sequence;
+            if(!app.SequenceOpen)
+            {
+                GUI.enabled=!e.Busy;
+                sequencePath=Text("Sequence file (made with Full Body Follow > Sequences > Build Sequence)",sequencePath);
+                GUILayout.BeginHorizontal();
+#if UNITY_EDITOR
+                if(GUILayout.Button("Browse…",GUILayout.Width(90)))
+                {
+                    string folder=Path.Combine(app.DataRoot,"sequences");
+                    string picked=UnityEditor.EditorUtility.OpenFilePanel("Sequence file",Directory.Exists(folder)?folder:app.DataRoot,"json");
+                    if(!string.IsNullOrEmpty(picked))sequencePath=picked;
+                }
+#endif
+                if(GUILayout.Button("Open session"))app.Run(()=>{app.OpenSequence(sequencePath);jumpRow=1;edits.Clear();});
+                GUILayout.EndHorizontal();
+                c.placement=(PlacementMode)GUILayout.Toolbar((int)c.placement,new[]{"Match starting pose","Keep room coordinates"});
+                c.countdownSeconds=Number("Countdown seconds",(float)c.countdownSeconds);
+                GUI.enabled=true;
+                if(run!=null)GUILayout.Label("Last session: "+run.SessionId);
+                return;
+            }
+            var s=run.Sequence;var row=run.Row;
+            GUI.enabled=true;
+            GUILayout.Label("Session "+run.SessionId+"\nParticipant "+s.participant_id+"  |  "+s.rows.Count+" rows  |  "+(s.advance=="auto"?"trials start by themselves inside a block ("+s.auto_gap_s.ToString("0.###",CultureInfo.InvariantCulture)+" s apart)":"the operator starts every trial"));
+            GUILayout.Label(SequenceStatus(run),heading);
+            if(row==null)GUILayout.Label("All "+s.rows.Count+" rows are done.");
+            else if(!row.IsTrial())GUILayout.Label("Row "+row.number+" of "+s.rows.Count+"  |  block "+row.block+"  |  rest"+(row.note.Length>0?"\n"+row.note:""));
+            else GUILayout.Label("Row "+row.number+" of "+s.rows.Count+"  |  block "+row.block+"  |  "+row.kind+"  |  attempt "+run.NextAttempt(row)+
+                "\ncondition "+row.condition+"  |  display "+row.display+
+                "\nrecording "+row.recording_id+",  transitions "+row.first+" to "+row.last+",  rate "+row.rate.ToString("0.###",CultureInfo.InvariantCulture)+",  holds "+row.hold_min_s.ToString("0.###",CultureInfo.InvariantCulture)+"–"+row.hold_max_s.ToString("0.###",CultureInfo.InvariantCulture)+" s,  seed "+row.seed+
+                ",  about "+run.PlannedSeconds[row.number-1].ToString("F0")+" s"+(row.note.Length>0?"\n"+row.note:""));
+            if(!string.IsNullOrEmpty(run.Message)){GUI.color=Color.yellow;GUILayout.Label(run.Message);GUI.color=Color.white;}
+            bool idle=!e.Busy && run.State!=SequenceState.Running;
+            GUI.enabled=idle && (run.State==SequenceState.Waiting || run.State==SequenceState.AutoWait || run.State==SequenceState.Rest);
+            GUI.backgroundColor=new Color(.55f,.8f,1f);
+            if(GUILayout.Button(run.State==SequenceState.Rest?"End the rest  (RMB + Enter)":run.State==SequenceState.AutoWait?"Start now  (RMB + Enter)":"Start trial  (RMB + Enter)",GUILayout.Height(30)))
+                app.Run(()=>run.Advance(app.Now,app.head.TrackingValid));
+            GUI.backgroundColor=Color.white;
+            GUI.enabled=idle && run.State==SequenceState.AutoWait;
+            if(GUILayout.Button("Wait (cancel the automatic start)"))app.Run(()=>run.HoldAuto(app.Now));
+            GUILayout.BeginHorizontal();
+            GUI.enabled=idle;
+            if(GUILayout.Button("Redo the last trial"))app.Run(()=>run.Redo(app.Now));
+            GUI.enabled=idle && row!=null && row.IsTrial();
+            if(GUILayout.Button("Skip this row"))app.Run(()=>run.Skip(app.Now));
+            GUILayout.EndHorizontal();
+            GUI.enabled=idle;
+            jumpRow=Whole("Go to row",jumpRow);
+            GUILayout.BeginHorizontal();
+            if(GUILayout.Button("Go to that row"))app.Run(()=>run.Jump(jumpRow,app.Now));
+            if(GUILayout.Button("Close session"))app.Run(app.CloseSequence);
+            GUILayout.EndHorizontal();
+            GUI.enabled=true;
+            GUILayout.Label("Done (newest first)");
+            for(int i=run.Attempts.Count-1;i>=0 && i>=run.Attempts.Count-12;i--)
+            {
+                var a=run.Attempts[i];
+                GUILayout.Label("row "+a.row.number+"  "+a.row.condition+(a.attempt>0?"  attempt "+a.attempt:"")+":  "+a.result+(a.attempt>0 && !a.valid?"  INVALID":"")+(a.superseded?"  (run again later)":""));
+            }
+        }
+        private void ManualFollow(AppConfig c,SessionEngine e,bool transitionMode)
+        {
+            var t=c.transition;
             GUI.enabled=!e.Busy;c.participantId=Text("Participant ID",c.participantId);c.trialIndex=Mathf.Max(1,(int)Number("Trial index",c.trialIndex));
             c.placement=(PlacementMode)GUILayout.Toolbar((int)c.placement,new[]{"Match starting pose","Keep room coordinates"});
             if(GUILayout.Button("Refresh recording list"))app.Run(()=>{string folder=Path.Combine(app.DataRoot,"recordings");recordings=Directory.Exists(folder)?Directory.GetDirectories(folder).OrderByDescending(p=>p).ToArray():Array.Empty<string>();});
             foreach(string path in recordings)if(GUILayout.Button(Path.GetFileName(path)))app.Run(()=>SelectRecording(path,c));
             recordingPath=Text("Recording directory",recordingPath);
             if(GUILayout.Button("Inspect selected recording / set full clip"))app.Run(()=>SelectRecording(recordingPath,c));
-            // Playback: the whole clip in real time, or posture transitions with holds in between (docs/posture_transition_spec.md §6).
-            // A click on the selector takes effect after this pass, so that the controls drawn below stay the ones that were laid out.
-            var t=c.transition;bool transitionMode=t.enabled;
-            bool pickedMode=GUILayout.Toolbar(transitionMode?1:0,new[]{"Continuous playback","Posture transitions"})==1;
             if(!transitionMode){clipStart=Text("Clip start (motion seconds)",clipStart);clipEnd=Text("Clip end (motion seconds)",clipEnd);}
             else
             {
@@ -396,11 +486,8 @@ namespace FullBodyFollow
                 if(!app.head.TrackingValid)throw new InvalidOperationException("Following requires valid HMD/camera tracking.");
                 if(transitionMode)e.BeginTransitionFollowing(recordingPath);else e.BeginFollowing(recordingPath,Parse(clipStart),Parse(clipEnd));
             });
-            if(GUI.enabled)t.enabled=pickedMode;
             GUI.enabled=true;
             if(e.Transitions==null)GUILayout.Label("Playback: "+e.PlaybackTime.ToString("F2")+" s  (speed 1.0)");
-            if(e.Phase==SessionPhase.TrialBaseline)GUILayout.Label("Remain still; partner hidden: "+e.BaselineElapsed.ToString("F1")+" / 3 s");
-            if(e.Phase==SessionPhase.Countdown)GUILayout.Label("Countdown — prepare to follow: "+e.CountdownRemaining.ToString("F1")+" s");
         }
         private static string TransitionStatus(SessionEngine e)
         {

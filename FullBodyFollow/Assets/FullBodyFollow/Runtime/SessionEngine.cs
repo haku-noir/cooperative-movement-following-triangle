@@ -27,6 +27,10 @@ namespace FullBodyFollow
         private int transitionBoundary;
         private double transitionReached,shownRecTime=double.NaN;
         private bool playbackStarted;
+        // Sequence runs (docs/trial_sequence_spec.md §6.3): what the next trial that is opened writes into its metadata, and how the last trial ended.
+        public TrialTag NextTag;
+        public TrialOutcome LastOutcome {get;private set;}
+        public int TrialsClosed {get;private set;}
         public RawFrame Latest {get;private set;}
         public JointPose LatestPose {get;private set;}
         public Vector3[] Self {get;private set;}=new Vector3[5];
@@ -160,6 +164,11 @@ namespace FullBodyFollow
             writer.Metadata.leader_room_transform=leader.meta.room_transform;writer.Metadata.leader_start_baseline=JsonCopy.Of(leader.meta.start_baseline);
             writer.Metadata.clip_start_s=clipStart;writer.Metadata.clip_end_s=clipEnd;
             writer.Metadata.playback_mode=plan==null?"continuous":"transitions";writer.Metadata.playback_rate=plan==null?1:plan.rate;
+            if(NextTag!=null)
+            {
+                var m=writer.Metadata;var tag=NextTag;NextTag=null;
+                m.session_id=tag.session_id;m.sequence_row=tag.row;m.sequence_block=tag.block;m.sequence_kind=tag.kind;m.condition=tag.condition;m.display_name=tag.display_name;m.attempt=tag.attempt;
+            }
             if(plan!=null)
             {
                 writer.Metadata.transition_first=plan.first;writer.Metadata.transition_last=plan.last;writer.Metadata.transition_seed=plan.seed;writer.Metadata.transition_seed_auto=plan.seed_auto;
@@ -441,7 +450,10 @@ namespace FullBodyFollow
                     }
                     catch(Exception error){writer.Invalidate("transition_log_error",Clock.Now);Event("transition_log_error",error.Message);}
                 }
-                writer.Finish(Clock.Now);writer=null;
+                bool reachedEnd=playbackStarted && (Transitions!=null?transitionReached>=Transitions.total_s:PlaybackTime>=clipEnd-clipStart-1e-9);
+                double closedAt=Clock.Now;writer.Finish(closedAt);
+                if(writer.Metadata.kind=="trial"){LastOutcome=new TrialOutcome{directory=writer.DirectoryPath,reachedEnd=reachedEnd,valid=writer.Metadata.trial_valid,closed_s=closedAt};TrialsClosed++;}
+                writer=null;
             }
             else if(Phase==SessionPhase.Aligning)Event("alignment_cancelled","operator");
             Transitions=null;transitionFile=null;TransitionState=default;playbackStarted=false;shownRecTime=double.NaN;

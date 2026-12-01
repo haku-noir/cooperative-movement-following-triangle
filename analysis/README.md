@@ -2,6 +2,7 @@
 
 このページは、旧実装（`My project/`）の試行 CSV を読む `analyze_trials.py` の説明です。
 `FullBodyFollow/`（PC VR ＋ REBOCAP）の追従ログの解析は `analyze_fullbody.py` で、説明は [`README_fullbody.md`](README_fullbody.md) にあります。
+`FullBodyFollow/` の、姿勢の移行の再生で行った試行のログの解析は `analyze_transitions.py` で、説明は [`README_transitions.md`](README_transitions.md) にあります。
 
 試行 CSV を読んで、表と図を出します。
 
